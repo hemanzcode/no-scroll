@@ -4,3 +4,5 @@ await build({ entryPoints: ['apps/web/main.js'], bundle: true, minify: true, for
 copyFileSync('apps/web/index.html', 'dist/index.html');
 mkdirSync('dist/migrations', { recursive: true });
 for (const f of readdirSync('backend/migrations')) copyFileSync('backend/migrations/' + f, 'dist/migrations/' + f);
+mkdirSync('dist/assets', { recursive: true });
+for (const f of readdirSync('apps/web/assets')) copyFileSync('apps/web/assets/' + f, 'dist/assets/' + f);

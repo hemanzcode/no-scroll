@@ -1,6 +1,8 @@
 // Tela de perfil: dados da conta à esquerda/abaixo, avatar 3D ao lado, editor em abas.
 import { AvatarStage } from '../../packages/avatar/stage.js';
 import { analyzePhoto } from '../../packages/avatar/face.js';
+import { loadHuman } from '../../packages/avatar/index.js';
+import { FACE_SHAPES } from '../../packages/avatar/avatar.js';
 import { normalize, randomAvatar, hasAvatar, DEFAULT, PRESETS, OPTIONS, SKIN, HAIR_COLORS, CLOTH_COLORS, EYE_COLORS } from '../../packages/avatar/avatar.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,6 +27,7 @@ export class ProfileScreen {
       <div class="pf-dialog" hidden></div>`;
     document.body.append(el);
     this.stage = new AvatarStage(el.querySelector('canvas'));
+    const humanP = loadHuman().catch(() => null);
     el.addEventListener('click', (e) => this.click(e));
     el.addEventListener('input', (e) => this.input(e));
     el.addEventListener('change', (e) => this.input(e, true));
@@ -34,6 +37,7 @@ export class ProfileScreen {
     this.avatar = hasAvatar(this.p.avatar) ? normalize(this.p.avatar) : randomAvatar(this.p.id);
     this.form = { display_name: this.p.display_name || '', username: this.p.username || '', bio: this.p.bio || '', pronouns: this.p.pronouns || '', location: this.p.location || '', website: this.p.website || '', gender_identity: [...(this.p.gender_identity || [])], show_gender: !!this.p.show_gender };
     this.dirty = !hasAvatar(this.p.avatar); // avatar novo ainda não salvo
+    await humanP;
     this.tab = 'conta'; this.renderTabs(); this.renderPane(); this.refresh();
     this.last = performance.now(); const loop = (now) => { if (!this.el) return; this.stage.frame(Math.min(0.05, (now - this.last) / 1000)); this.last = now; this.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop);
   }
@@ -62,8 +66,11 @@ export class ProfileScreen {
         <div class="field"><label for="pf-web">Link</label><input id="pf-web" data-f="website" maxlength="200" value="${esc(f.website)}" placeholder="seusite.com" inputmode="url" autocapitalize="off"></div>
         <dl class="stats"><div><dt>Publicações</dt><dd>${st.posts ?? 0}</dd></div><div><dt>Salvos</dt><dd>${st.saved ?? 0}</dd></div><div><dt>Conexões criadas</dt><dd>${st.edges ?? 0}</dd></div></dl>
         <p class="sub note">${since ? `Membro desde ${MONTHS[since.getMonth()]} de ${since.getFullYear()}. ` : ''}Sua conta é anônima e fica guardada neste navegador. Se você limpar os dados do navegador, perde o acesso a ela.</p>`,
-      corpo: `<div class="field"><span class="lbl">Ponto de partida</span><div class="chips">${PRESETS.map(([n], i) => `<button type="button" class="chip" data-preset="${i}">${n}</button>`).join('')}<button type="button" class="chip" data-act="random">Aleatório</button></div><small>São só atalhos. Tudo abaixo continua livre para ajustar.</small></div>
+      corpo: `<div class="field"><span class="lbl">Estilo do avatar</span>${chips('style', [['realista', 'Realista'], ['estilizado', 'Estilizado']], a.style)}<small>${a.style === 'realista' ? 'Corpo humano realista (base MakeHuman). O rosto da foto funciona no estilo Estilizado.' : 'Visual de boneco, mais leve. Aceita o rosto da sua foto.'}</small></div>
+        <div class="field"><span class="lbl">Ponto de partida</span><div class="chips">${PRESETS.map(([n], i) => `<button type="button" class="chip" data-preset="${i}">${n}</button>`).join('')}<button type="button" class="chip" data-act="random">Aleatório</button></div><small>São só atalhos. Tudo abaixo continua livre para ajustar.</small></div>
+        ${a.style === 'realista' ? slider('shape', 'Forma do corpo', a.shape, 'base A', 'base B') : ''}
         ${slider('height', 'Altura', a.height, 'baixa', 'alta')}${slider('weight', 'Peso', a.weight, 'magro', 'robusto')}${slider('curves', 'Curvas', a.curves, 'reto', 'curvilíneo')}${slider('shoulders', 'Ombros', a.shoulders, 'estreitos', 'largos')}
+        ${a.style === 'realista' ? slider('muscle', 'Músculos', a.muscle, 'menos', 'mais') + slider('bust', 'Busto', a.bust, 'menor', 'maior') + slider('belly', 'Barriga', a.belly, 'nenhuma', 'saliente') + slider('headSize', 'Tamanho da cabeça', a.headSize, 'menor', 'maior') + `<div class="field"><span class="lbl">Formato do rosto</span>${chips('faceShape', FACE_SHAPES, a.faceShape)}</div>` : ''}
         <div class="field"><span class="lbl">Tom de pele</span>${swatches('skin', SKIN, a.skin, false)}</div>`,
       rosto: `<div class="field"><span class="lbl">Cabelo</span>${chips('hair', OPTIONS.hair, a.hair)}</div>
         <div class="field"><span class="lbl">Cor do cabelo</span>${swatches('hairColor', HAIR_COLORS, a.hairColor)}</div>
@@ -129,7 +136,7 @@ export class ProfileScreen {
     let v = t.dataset.v; if (key === 'skin') v = +v; if (key === 'earrings') v = v === 'sim';
     this.avatar = normalize({ ...this.avatar, [key]: v });
     group.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b === t));
-    if (key === 'bottom' || key === 'facialColor') this.renderPane();
+    if (key === 'bottom' || key === 'facialColor' || key === 'style') this.renderPane();
     this.touch();
   }
   input(e, committed) {

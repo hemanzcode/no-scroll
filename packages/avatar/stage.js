@@ -1,6 +1,6 @@
 // Palco 3D do perfil: mostra o avatar girando, com arrastar para girar e enquadramento de corpo ou rosto.
 import * as THREE from 'three';
-import { buildAvatar } from './avatar.js';
+import { createAvatar } from './index.js';
 
 function ringTexture() {
   const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d');
@@ -36,13 +36,13 @@ export class AvatarStage {
   }
   set(config) {
     if (this.av) this.pivot.remove(this.av.group);
-    this.av = buildAvatar(config); this.pivot.add(this.av.group); this.frameCamera(true);
+    this.av = createAvatar(config); this.pivot.add(this.av.group); this.frameCamera(!this.cur);
   }
   setFocus(f) { this.focus = f; this.frameCamera(); }
   frameCamera(instant) {
     if (!this.av) return;
     const h = this.av.height, face = this.focus === 'face';
-    const center = face ? h - 0.17 : h * 0.52, span = face ? 0.42 : h * 1.12;
+    const center = face ? h - (this.av.realistic ? 0.12 : 0.17) : h * 0.52, span = face ? (this.av.realistic ? 0.34 : 0.42) : h * 1.12;
     const fov = THREE.MathUtils.degToRad(this.camera.fov), aspect = this.camera.aspect || 1;
     const dist = (span / 2) / Math.tan(fov / 2) / Math.min(1, aspect * 1.2);
     this.target = { y: center, d: dist };

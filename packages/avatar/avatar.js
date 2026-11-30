@@ -21,7 +21,8 @@ export const OPTIONS = {
 };
 
 export const DEFAULT = {
-  v: 1, height: 0.5, weight: 0.4, curves: 0.4, shoulders: 0.5,
+  v: 1, style: 'realista', shape: 0, muscle: 0.5, bust: 0.5, belly: 0, headSize: 0.5, faceShape: 'padrao',
+  height: 0.5, weight: 0.45, curves: 0.45, shoulders: 0.5,
   skin: 2, eyes: EYE_COLORS[0],
   hair: 'curto', hairColor: HAIR_COLORS[1], facial: 'nenhum', facialColor: '',
   top: 'camiseta', topColor: CLOTH_COLORS[2], bottom: 'calca', bottomColor: CLOTH_COLORS[1],
@@ -30,10 +31,11 @@ export const DEFAULT = {
 
 // Pontos de partida rápidos. São só atalhos de corpo e estilo; tudo continua editável.
 export const PRESETS = [
-  ['Base A', { height: 0.62, weight: 0.42, curves: 0.2, shoulders: 0.72, hair: 'curto', top: 'camiseta', bottom: 'calca' }],
-  ['Base B', { height: 0.4, weight: 0.38, curves: 0.82, shoulders: 0.32, hair: 'longo', top: 'cropped', bottom: 'saia' }],
-  ['Base C', { height: 0.5, weight: 0.4, curves: 0.5, shoulders: 0.5, hair: 'medio', top: 'moletom', bottom: 'calca' }],
+  ['Base A', { style: 'realista', shape: 0, height: 0.55, weight: 0.45, muscle: 0.55, curves: 0.4, shoulders: 0.55, bust: 0.5, hair: 'curto', top: 'camiseta', bottom: 'calca' }],
+  ['Base B', { style: 'realista', shape: 1, height: 0.45, weight: 0.42, muscle: 0.45, curves: 0.6, shoulders: 0.45, bust: 0.5, hair: 'longo', top: 'regata', bottom: 'saia' }],
+  ['Estilizado', { style: 'estilizado', height: 0.5, weight: 0.4, curves: 0.5, shoulders: 0.5, hair: 'medio', top: 'moletom', bottom: 'calca' }],
 ];
+export const FACE_SHAPES = [['padrao', 'Padrão'], ['oval', 'Oval'], ['redondo', 'Redondo'], ['quadrado', 'Quadrado']];
 
 const pick = (r, a) => a[Math.floor(r() * a.length)];
 export function randomAvatar(seed) {
@@ -41,6 +43,7 @@ export function randomAvatar(seed) {
   const ids = (k) => OPTIONS[k].map(o => o[0]);
   const hair = pick(r, ids('hair'));
   return normalize({
+    style: 'realista', shape: r() < 0.5 ? r() * 0.25 : 0.75 + r() * 0.25, muscle: 0.3 + r() * 0.4, bust: 0.3 + r() * 0.4, belly: r() < 0.2 ? r() * 0.6 : 0, headSize: 0.4 + r() * 0.2, faceShape: pick(r, ['padrao', 'oval', 'redondo', 'quadrado']),
     height: 0.2 + r() * 0.6, weight: 0.15 + r() * 0.7, curves: r(), shoulders: 0.2 + r() * 0.6,
     skin: Math.floor(r() * SKIN.length), eyes: pick(r, EYE_COLORS),
     hair, hairColor: pick(r, HAIR_COLORS.slice(0, r() < 0.85 ? 7 : 10)),
@@ -58,7 +61,9 @@ const opt = (k, v) => (OPTIONS[k].some(o => o[0] === v) ? v : DEFAULT[k]);
 // Aceita qualquer coisa vinda do banco e devolve uma configuração válida.
 export function normalize(c = {}) {
   return {
-    v: 1, height: clamp01(c.height, DEFAULT.height), weight: clamp01(c.weight, DEFAULT.weight), curves: clamp01(c.curves, DEFAULT.curves), shoulders: clamp01(c.shoulders, DEFAULT.shoulders),
+    v: 1, style: c.style === 'estilizado' ? 'estilizado' : 'realista', shape: clamp01(c.shape, DEFAULT.shape), muscle: clamp01(c.muscle, DEFAULT.muscle), bust: clamp01(c.bust, DEFAULT.bust),
+    belly: clamp01(c.belly, DEFAULT.belly), headSize: clamp01(c.headSize, DEFAULT.headSize), faceShape: ['padrao', 'oval', 'redondo', 'quadrado'].includes(c.faceShape) ? c.faceShape : 'padrao',
+    height: clamp01(c.height, DEFAULT.height), weight: clamp01(c.weight, DEFAULT.weight), curves: clamp01(c.curves, DEFAULT.curves), shoulders: clamp01(c.shoulders, DEFAULT.shoulders),
     skin: Number.isInteger(c.skin) && c.skin >= 0 && c.skin < SKIN.length ? c.skin : DEFAULT.skin, eyes: hex(c.eyes, DEFAULT.eyes),
     hair: opt('hair', c.hair), hairColor: hex(c.hairColor, DEFAULT.hairColor), facial: opt('facial', c.facial), facialColor: hex(c.facialColor, ''),
     top: opt('top', c.top), topColor: hex(c.topColor, DEFAULT.topColor), bottom: opt('bottom', c.bottom), bottomColor: hex(c.bottomColor, DEFAULT.bottomColor),
