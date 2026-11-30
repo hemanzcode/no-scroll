@@ -101,7 +101,7 @@ begin
   insert into conversations (kind, name, created_by) values ('grupo', n, me) returning id into c;
   insert into conversation_members (conversation_id, profile_id, role) values (c, me, 'admin');
   insert into conversation_members (conversation_id, profile_id)
-    select distinct p.id from profiles p where p.id = any(coalesce(p_members, '{}')) and p.id <> me limit 99
+    select distinct c, p.id from profiles p where p.id = any(coalesce(p_members, '{}')) and p.id <> me limit 99
   on conflict do nothing;
   select count(*) into cnt from conversation_members where conversation_id = c;
   perform chat_system(c, (select display_name from profiles where id = me) || ' criou o grupo "' || n || '"');

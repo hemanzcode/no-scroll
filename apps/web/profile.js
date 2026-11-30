@@ -50,7 +50,7 @@ export class ProfileScreen {
           <div class="photo-acts"><label class="btn pri file-btn">${this.photoUrl() ? 'Trocar foto' : 'Adicionar foto'}<input type="file" accept="image/jpeg,image/png,image/webp,image/heic" id="pf-photo"></label>
           ${this.photoUrl() ? '<button type="button" class="btn" data-act="remove-photo">Remover foto</button>' : ''}
           <label class="check"><input type="checkbox" data-act="use-face" ${a.face ? 'checked' : ''} ${this.photoUrl() ? '' : 'disabled'}><span>Usar a foto no rosto do avatar</span></label>
-          <small id="pf-photo-status">A foto vira sua foto de perfil, visível para todo mundo. O reconhecimento do rosto acontece no seu aparelho.</small></div></div>
+          <small id="pf-photo-status">${esc(this.photoMsg || 'A foto vira sua foto de perfil, visível para todo mundo. O reconhecimento do rosto acontece no seu aparelho.')}</small></div></div>
         <div class="field"><label for="pf-display">Nome de exibição</label><input id="pf-display" data-f="display_name" maxlength="50" value="${esc(f.display_name)}"></div>
         <div class="field"><label for="pf-username">Nome de usuário</label><div class="at"><span>@</span><input id="pf-username" data-f="username" maxlength="24" value="${esc(f.username)}" autocapitalize="off" spellcheck="false"></div><small>De 3 a 24 caracteres: letras minúsculas, números, ponto ou sublinhado.</small></div>
         <div class="field"><label for="pf-bio">Bio</label><textarea id="pf-bio" data-f="bio" maxlength="160" rows="3" placeholder="Conte em poucas palavras o que você explora">${esc(f.bio)}</textarea><small id="pf-bio-n">${f.bio.length}/160</small></div>
@@ -91,9 +91,9 @@ export class ProfileScreen {
       const r = await analyzePhoto(file, (msg) => { st.textContent = msg; });
       this.pendingPhoto = r; this.removedPhoto = false;
       this.avatar = normalize({ ...this.avatar, face: { img: r.url, pts: r.pts }, skinColor: r.skin });
-      st.textContent = 'Rosto encontrado. Confira no avatar e toque em Salvar.'; this.touch(); this.renderPane();
+      this.photoMsg = 'Rosto encontrado. Confira no avatar e toque em Salvar.'; this.touch(); this.renderPane();
     } catch (err) {
-      st.textContent = err.message || 'Não foi possível usar essa foto.'; this.toast(st.textContent);
+      this.photoMsg = err.message || 'Não foi possível usar essa foto.'; st.textContent = this.photoMsg; this.toast(this.photoMsg);
     }
   }
   refresh() {
