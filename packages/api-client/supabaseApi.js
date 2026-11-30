@@ -22,8 +22,8 @@ export async function connectSupabase(url, key) {
   for (const k of Object.keys(TOPICS)) delete TOPICS[k];
   for (const t of topics) TOPICS[t.id] = { name: t.name, hue: t.hue };
   for (const k of Object.keys(USERS)) delete USERS[k];
-  const addUsers = (rows) => { for (const u of rows) USERS[u.id] = { username: u.username, display_name: u.id === me ? 'Você' : u.display_name, hue: u.hue }; };
-  addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue').limit(500)));
+  const addUsers = (rows) => { for (const u of rows) USERS[u.id] = { username: u.username, display_name: u.id === me ? 'Você' : u.display_name, hue: u.hue, avatar_url: u.avatar_url || null }; };
+  addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue,avatar_url').limit(500)));
 
   const saved = new Set();
   if (me) for (const r of ok(await sb.from('saved_posts').select('post_id'))) saved.add(r.post_id);
@@ -38,7 +38,7 @@ export async function connectSupabase(url, key) {
     if ((g.nodes || []).some(p => p.topic && !TOPICS[p.topic])) await refreshTopics();
     const nodes = (g.nodes || []).map(post);
     const missing = [...new Set(nodes.map(n => n.author_id).filter(id => !USERS[id]))];
-    if (missing.length) addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue').in('id', missing)));
+    if (missing.length) addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue,avatar_url').in('id', missing)));
     return { nodes, edges: g.edges || [], remaining: g.remaining || 0 };
   };
   const needAuth = () => { if (!me) throw new Error('Entrada anônima indisponível. Tente recarregar.'); };
@@ -87,9 +87,46 @@ export async function connectSupabase(url, key) {
       needAuth(); const p = ok(await sb.rpc('update_my_profile', { p: fields }));
       if (p) USERS[p.id] = { username: p.username, display_name: 'Você', hue: p.hue }; return p;
     },
+    async uploadPhoto(blob, previousUrl) {
+      needAuth();
+      const path = `${session.user.id}/perfil-${Date.now()}.jpg`;
+      ok(await sb.storage.from('media').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' }));
+      const url = sb.storage.from('media').getPublicUrl(path).data.publicUrl;
+      const p = ok(await sb.rpc('set_my_photo', { p_url: url }));
+      const prefix = sb.storage.from('media').getPublicUrl('').data.publicUrl;
+      if (previousUrl && previousUrl.startsWith(prefix) && previousUrl !== url) sb.storage.from('media').remove([previousUrl.slice(prefix.length)]).catch(() => {});
+      return p;
+    },
+    async removePhoto(previousUrl) {
+      needAuth(); const p = ok(await sb.rpc('set_my_photo', { p_url: null }));
+      const prefix = sb.storage.from('media').getPublicUrl('').data.publicUrl;
+      if (previousUrl && previousUrl.startsWith(prefix)) sb.storage.from('media').remove([previousUrl.slice(prefix.length)]).catch(() => {});
+      return p;
+    },
     publicProfile: async (id) => ok(await sb.rpc('public_profile', { p_id: id })),
-    cityPeople: async (limit = 60) => ok(await sb.from('profiles').select('id,username,display_name,hue,avatar').order('created_at', { ascending: false }).limit(limit)).map(p => p),
+    cityPeople: async (limit = 60) => ok(await sb.from('profiles').select('id,username,display_name,hue,avatar,avatar_url').order('created_at', { ascending: false }).limit(limit)).map(p => p),
     channel: (name, opts) => sb.channel(name, opts),
+    chat: me ? (() => {
+      const listeners = new Set(); let ch = null;
+      const ensure = () => {
+        if (ch) return;
+        ch = sb.channel('mensagens-' + me).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (p) => listeners.forEach(f => { try { f(p.new); } catch (e) {} })).subscribe();
+      };
+      const clean = (q) => q.replace(/[,()%*\\]/g, ' ').trim();
+      return {
+        list: async () => ok(await sb.rpc('chat_list')) || [],
+        messages: async (id) => ok(await sb.rpc('chat_messages', { p_conv: id })) || [],
+        send: async (id, body) => ok(await sb.rpc('chat_send', { p_conv: id, p_body: body })),
+        markRead: async (id) => ok(await sb.rpc('chat_mark_read', { p_conv: id })),
+        startDm: async (other) => ok(await sb.rpc('chat_start_dm', { p_other: other })),
+        createGroup: async (name, members) => ok(await sb.rpc('chat_create_group', { p_name: name, p_members: members })),
+        addMembers: async (id, members) => ok(await sb.rpc('chat_add_members', { p_conv: id, p_members: members })),
+        rename: async (id, name) => ok(await sb.rpc('chat_rename', { p_conv: id, p_name: name })),
+        leave: async (id) => ok(await sb.rpc('chat_leave', { p_conv: id })),
+        async searchPeople(q) { const c = clean(q); if (c.length < 2) return []; return ok(await sb.from('profiles').select('id,username,display_name,avatar_url,hue').or(`username.ilike.%${c}%,display_name.ilike.%${c}%`).limit(12)); },
+        subscribe(f) { listeners.add(f); ensure(); return () => listeners.delete(f); },
+      };
+    })() : null,
     async saveSession(snap) { if (me) await sb.from('exploration_sessions').upsert({ profile_id: me, scope: snap.scope, current_node_id: snap.selected, context_snapshot: snap, updated_at: new Date().toISOString() }, { onConflict: 'profile_id' }); },
     async loadSession() { if (!me) return null; const r = await sb.from('exploration_sessions').select('context_snapshot').maybeSingle(); return r.data ? r.data.context_snapshot : null; },
   };

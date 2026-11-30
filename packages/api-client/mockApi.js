@@ -79,6 +79,8 @@ export const api = {
     try { localStorage.setItem('noscroll.mock.profile', JSON.stringify(f)); } catch (e) {}
     return api.myProfile();
   },
+  async uploadPhoto(blob) { const url = URL.createObjectURL(blob); let s = {}; try { s = JSON.parse(localStorage.getItem('noscroll.mock.profile') || '{}'); } catch (e) {} s.avatar_url = url; try { localStorage.setItem('noscroll.mock.profile', JSON.stringify(s)); } catch (e) {} return api.myProfile(); },
+  async removePhoto() { let s = {}; try { s = JSON.parse(localStorage.getItem('noscroll.mock.profile') || '{}'); } catch (e) {} s.avatar_url = null; try { localStorage.setItem('noscroll.mock.profile', JSON.stringify(s)); } catch (e) {} return api.myProfile(); },
   publicProfile(id) { const u = USERS[id] || USERS.voce; return wait({ id, username: u.username, display_name: u.display_name, bio: 'Perfil de demonstração', pronouns: '', gender_identity: [], posts: POSTS.filter(p => p.author_id === id).length, avatar: {} }); },
   cityPeople() { let mine = {}; try { mine = JSON.parse(localStorage.getItem('noscroll.mock.profile') || '{}').avatar || {}; } catch (e) {} return wait(Object.entries(USERS).map(([id, u]) => ({ id, username: u.username, display_name: u.display_name, avatar: id === ME ? mine : {} }))); },
   createPost() { throw new Error('Publicar fica disponível na versão conectada ao banco.'); },

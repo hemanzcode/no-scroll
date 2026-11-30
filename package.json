@@ -10,6 +10,7 @@
   "license": "ISC",
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
+    "delaunator": "^5.0.1",
     "esbuild": "^0.28.2",
     "three": "^0.160.0"
   },

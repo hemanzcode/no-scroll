@@ -3,6 +3,7 @@ import { connectSupabase } from '../../packages/api-client/supabaseApi.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { ProfileScreen } from './profile.js';
 import { City } from './city.js';
+import { ChatScreen } from './chat.js';
 import { GraphEngine } from '../../packages/graph-engine/engine.js';
 import { Space, EDGE_STYLE } from '../../packages/graph-renderer/space.js';
 import { TYPES, drawMedia, drawWave, live } from '../../packages/graph-renderer/cards.js';
@@ -200,7 +201,7 @@ function header(post, close) {
   return `<div class="phead"><span class="badge mono" style="--tint:${T.tint}">${T.label}${post.duration ? ' · ' + post.duration : ''}</span><button class="x" data-act="${close}" aria-label="Fechar">×</button></div>
     <ul class="kws mono" style="--tint:${T.tint}">${post.keywords.map(k => `<li>${esc(k)}</li>`).join('')}</ul>
     <h2>${esc(post.title)}</h2>
-    <div class="by"><span class="av" style="background:hsl(${u.hue} 45% 32%)">${esc(u.display_name[0])}</span><span><b>${esc(u.display_name)}</b> @${esc(u.username)} · ${post.date}${mem ? ` · <span class="mem">${mem}</span>` : ''}</span></div>`;
+    <div class="by"><span class="av" style="background:${u.avatar_url ? `center/cover url('${esc(u.avatar_url)}')` : `hsl(${u.hue} 45% 32%)`}">${u.avatar_url ? '' : esc(u.display_name[0])}</span><span><b>${esc(u.display_name)}</b> @${esc(u.username)} · ${post.date}${mem ? ` · <span class="mem">${mem}</span>` : ''}</span></div>`;
 }
 function renderPanel() {
   const el = $('panel'), id = engine.session.selected, n = id && engine.nodes.get(id);
@@ -333,7 +334,7 @@ function openPublish() {
 $('btn-publish').onclick = openPublish;
 
 /* ---------- perfil e cidade ---------- */
-function openScreen(kind) {
+function openScreen(kind, arg) {
   if (ui.screen) return;
   stopPlayer(); closeFull(); cancelLink(); persist();
   const from = ui.home ? 'home' : 'hud';
@@ -341,13 +342,29 @@ function openScreen(kind) {
   const back = () => { ui.screen = null; $('space').style.visibility = ''; if (from === 'home') { $('home').hidden = false; } else $('hud').hidden = false; refreshHome(); };
   if (kind === 'profile') {
     ui.screen = new ProfileScreen({ api, toast, onClose: back, onSaved: () => { space.redrawAll(); refreshHome(); } });
+  } else if (kind === 'chat') {
+    ui.screen = new ChatScreen({ api, toast, mobile, onClose: back, onUnread: setUnread });
   } else {
-    ui.screen = new City({ api, me: api.me, toast, mobile, onClose: back, onEditAvatar: () => setTimeout(() => openScreen('profile'), 0) });
+    ui.screen = new City({ api, me: api.me, toast, mobile, onClose: back, onEditAvatar: () => setTimeout(() => openScreen('profile'), 0), onMessage: (id) => setTimeout(() => openScreen('chat', id), 0) });
   }
-  ui.screen.open();
+  ui.screen.open(arg);
+}
+let unread = 0;
+function setUnread(n) { unread = n; for (const b of document.querySelectorAll('.unread')) { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; } }
+function watchMessages() {
+  if (!api.chat) { $('btn-chat').hidden = true; return; }
+  api.chat.list().then(l => setUnread(l.reduce((a, c) => a + (c.unread || 0), 0))).catch(() => {});
+  api.chat.subscribe((m) => {
+    if (m.sender_id === api.me || !m.sender_id) return;
+    if (ui.screen instanceof ChatScreen) return;
+    setUnread(unread + 1);
+    const who = USERS[m.sender_id]; toast(`Nova mensagem${who ? ' de ' + who.display_name : ''}. Abra em Mensagens.`);
+  });
 }
 $('btn-profile').onclick = () => openScreen('profile');
 $('btn-city').onclick = () => openScreen('city');
+$('btn-chat').onclick = () => openScreen('chat');
+$('door-chat').onclick = () => openScreen('chat');
 $('door-city').onclick = () => openScreen('city');
 $('door-profile').onclick = () => openScreen('profile');
 
@@ -426,7 +443,7 @@ addEventListener('pagehide', persist);
   ui.last = readStored();
   if (api.live) { const mine = ui.last && ui.last.live === SUPABASE_URL ? ui.last : null; ui.last = mine || await api.loadSession().catch(() => null); }
   else if (ui.last && ui.last.live) ui.last = null;
-  refreshHome();
+  refreshHome(); watchMessages();
   const fonts = ['600 17px "IBM Plex Mono"', '400 13px "IBM Plex Mono"', '600 18px "Instrument Sans"', '400 14px "Instrument Sans"', '500 54px "Unbounded"'];
   const ready = document.fonts && document.fonts.load ? Promise.all(fonts.map(f => document.fonts.load(f).catch(() => 0))) : Promise.resolve();
   await Promise.race([ready, new Promise(r => setTimeout(r, 1800))]);

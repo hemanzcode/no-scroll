@@ -3,6 +3,7 @@
 // Identidade de gênero NÃO decide o corpo: qualquer pessoa usa qualquer combinação.
 import * as THREE from 'three';
 import { hash, rng } from '../domain/data.js';
+import { faceMesh } from './face.js';
 
 export const SKIN = ['#f7dcc8', '#efc3a4', '#e0aa80', '#c98d5e', '#a86b43', '#8a5232', '#6a3c25', '#45281a'];
 export const HAIR_COLORS = ['#141414', '#3b2416', '#6a4426', '#a8723f', '#e2c48d', '#b5462e', '#d6d6d6', '#7f5af0', '#2ec4b6', '#ff5d8f'];
@@ -63,8 +64,12 @@ export function normalize(c = {}) {
     top: opt('top', c.top), topColor: hex(c.topColor, DEFAULT.topColor), bottom: opt('bottom', c.bottom), bottomColor: hex(c.bottomColor, DEFAULT.bottomColor),
     shoes: opt('shoes', c.shoes), shoesColor: hex(c.shoesColor, DEFAULT.shoesColor), glasses: opt('glasses', c.glasses), hat: opt('hat', c.hat), hatColor: hex(c.hatColor, DEFAULT.hatColor),
     earrings: !!c.earrings,
+    skinColor: hex(c.skinColor, ''),
+    face: validFace(c.face),
   };
 }
+const FACE_URL = /^(blob:|https:\/\/lvnwsuwiemengtggujez\.supabase\.co\/storage\/v1\/object\/public\/media\/)/;
+function validFace(f) { return f && typeof f.img === 'string' && FACE_URL.test(f.img) && typeof f.pts === 'string' && f.pts.length > 3000 && f.pts.length < 4600 ? { img: f.img, pts: f.pts } : null; }
 export const hasAvatar = (c) => c && typeof c === 'object' && Object.keys(c).length > 0;
 
 /* ---------- construção ---------- */
@@ -105,7 +110,7 @@ function lathe(rf, T, from, to) {
 
 export function buildAvatar(input) {
   const c = normalize(input);
-  const skin = SKIN[c.skin], hairC = c.hairColor, faceHairC = c.facialColor || hairC;
+  const skin = c.skinColor || SKIN[c.skin], hairC = c.hairColor, faceHairC = c.facialColor || hairC;
   const hs = 0.88 + c.height * 0.24, W = 0.74 + c.weight * 0.72;
   const shoeH = c.shoes === 'bota' ? 0.1 : c.shoes === 'sandalia' ? 0.03 : 0.06;
   const legLen = 0.78 * hs, hipY = legLen + shoeH, T = 0.56 * hs, shY = hipY + T;
@@ -173,17 +178,20 @@ export function buildAvatar(input) {
   // cabeça
   const head = new THREE.Group(); head.position.y = shY + 0.07 + headR; body.add(head);
   const skull = mesh(sphere(headR), mat(skin)); skull.scale.set(1, 1.08, 1); head.add(skull);
+  const photoFace = c.face ? faceMesh(c.face, headR) : null;
+  if (photoFace) head.add(photoFace);
   for (const s of [-1, 1]) {
     head.add(mesh(sphere(headR * 0.2), mat(skin), s * headR * 0.98, 0, 0));
+    if (photoFace) { if (c.earrings) { const e = mesh(geo('ear', () => new THREE.TorusGeometry(headR * 0.1, headR * 0.022, 6, 14)), mat('#ffc477', { metalness: 0.8, roughness: 0.25 }), s * headR * 1.0, -headR * 0.3, 0); e.rotation.y = Math.PI / 2; head.add(e); } continue; }
     head.add(mesh(sphere(headR * 0.17), mat('#f7f7f2', { roughness: 0.3 }), s * headR * 0.36, headR * 0.06, headR * 0.86));
     head.add(mesh(sphere(headR * 0.095), mat(c.eyes, { roughness: 0.2 }), s * headR * 0.36, headR * 0.06, headR * 1.0));
     const brow = mesh(geo('brow', () => new THREE.BoxGeometry(headR * 0.36, headR * 0.06, headR * 0.06)), mat(hairC), s * headR * 0.36, headR * 0.3, headR * 0.92); brow.rotation.z = -s * 0.08; head.add(brow);
     if (c.earrings) { const e = mesh(geo('ear', () => new THREE.TorusGeometry(headR * 0.1, headR * 0.022, 6, 14)), mat('#ffc477', { metalness: 0.8, roughness: 0.25 }), s * headR * 1.0, -headR * 0.3, 0); e.rotation.y = Math.PI / 2; head.add(e); }
   }
-  head.add(mesh(sphere(headR * 0.13), mat(mixHex(skin, '#7a4a3a', 0.15)), 0, -headR * 0.12, headR * 1.02));
+  if (!photoFace) head.add(mesh(sphere(headR * 0.13), mat(mixHex(skin, '#7a4a3a', 0.15)), 0, -headR * 0.12, headR * 1.02));
   const hasBeard = c.facial === 'barba_curta' || c.facial === 'barba_cheia';
   const mouth = mesh(geo('mouth', () => new THREE.TorusGeometry(headR * 0.22, headR * 0.035, 6, 16, Math.PI)), mat('#8a3f3f'), 0, -headR * 0.36, headR * (hasBeard ? 1.14 : 0.93));
-  mouth.rotation.z = Math.PI; head.add(mouth);
+  mouth.rotation.z = Math.PI; if (!photoFace) head.add(mouth);
 
   // cabelo
   const hm = mat(hairC), tall = (m) => { m.scale.y = 1.09; return m; };

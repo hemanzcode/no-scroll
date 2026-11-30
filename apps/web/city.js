@@ -31,8 +31,8 @@ function labelSprite(text, mine) {
 }
 
 export class City {
-  constructor({ api, me, toast, onClose, onEditAvatar, mobile }) {
-    this.api = api; this.meId = me; this.toast = toast; this.onClose = onClose; this.onEditAvatar = onEditAvatar; this.mobile = mobile;
+  constructor({ api, me, toast, onClose, onEditAvatar, onMessage, mobile }) {
+    this.onMessage = onMessage; this.api = api; this.meId = me; this.toast = toast; this.onClose = onClose; this.onEditAvatar = onEditAvatar; this.mobile = mobile;
     this.keys = new Set(); this.joy = { x: 0, y: 0 }; this.walkers = []; this.byId = new Map(); this.buildings = [];
     this.cam = { yaw: 0, pitch: 0.42, dist: 9 }; this.online = new Map();
   }
@@ -199,11 +199,13 @@ export class City {
         ${(p.gender_identity || []).length ? `<p class="sub">${p.gender_identity.map(g => G[g] || g).join(' · ')}</p>` : ''}
         ${p.location ? `<p class="sub">${esc(p.location)}</p>` : ''}
         ${p.website ? `<p class="sub"><a href="${esc(p.website)}" target="_blank" rel="noopener noreferrer">${esc(p.website.replace(/^https?:\/\//, ''))}</a></p>` : ''}
-        <p class="mono sub">${p.posts} ${p.posts === 1 ? 'publicação' : 'publicações'}</p>${w.mine ? '<button class="btn" data-act="edit">Editar meu avatar</button>' : ''}`;
+        <p class="mono sub">${p.posts} ${p.posts === 1 ? 'publicação' : 'publicações'}</p>${w.mine ? '<button class="btn" data-act="edit">Editar meu avatar</button>' : (this.api.chat ? `<button class="btn pri" data-msg="${esc(p.id)}">Enviar mensagem</button>` : '')}`;
+      if (p.avatar_url) card.querySelector('.phead').insertAdjacentHTML('afterbegin', `<span class="cav" style="width:40px;height:40px;background-image:url('${esc(p.avatar_url)}')"></span>`);
     } catch (e) { card.querySelector('.sub:last-child').textContent = 'Não foi possível carregar este perfil.'; }
   }
   click(e) {
     const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.msg) { const id = t.dataset.msg; this.close(); this.onMessage && this.onMessage(id); return; }
     const a = t.dataset.act;
     if (a === 'back') this.close();
     else if (a === 'edit') { this.close(); this.onEditAvatar && this.onEditAvatar(); }

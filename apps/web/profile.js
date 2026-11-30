@@ -1,5 +1,6 @@
 // Tela de perfil: dados da conta à esquerda/abaixo, avatar 3D ao lado, editor em abas.
 import { AvatarStage } from '../../packages/avatar/stage.js';
+import { analyzePhoto } from '../../packages/avatar/face.js';
 import { normalize, randomAvatar, hasAvatar, DEFAULT, PRESETS, OPTIONS, SKIN, HAIR_COLORS, CLOTH_COLORS, EYE_COLORS } from '../../packages/avatar/avatar.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,7 +20,7 @@ export class ProfileScreen {
     el.innerHTML = `<header class="scr-top"><button class="btn" data-act="back">← Voltar ao universo</button><h2>Seu perfil</h2><button class="btn pri" data-act="save" disabled>Salvar</button></header>
       <div class="prof-grid"><div class="stage-wrap"><canvas aria-label="Seu avatar em 3D. Arraste para girar."></canvas>
         <div class="stage-tools"><button class="btn" data-act="focus" aria-pressed="false">Ver rosto</button><button class="btn" data-act="random">Aleatório</button></div>
-        <div class="nameplate"><b id="pf-name"></b><span id="pf-user"></span></div></div>
+        <div class="nameplate"><i class="mini-photo" hidden></i><b id="pf-name"></b><span id="pf-user"></span></div></div>
         <div class="editor"><nav class="tabs" role="tablist"></nav><div class="pane" id="pf-pane"><p class="mono sub">Carregando…</p></div></div></div>
       <div class="pf-dialog" hidden></div>`;
     document.body.append(el);
@@ -45,7 +46,12 @@ export class ProfileScreen {
     const a = this.avatar, f = this.form, p = this.p, pane = this.el.querySelector('#pf-pane');
     const since = p.created_at ? new Date(p.created_at) : null, st = p.stats || {};
     const html = {
-      conta: `<div class="field"><label for="pf-display">Nome de exibição</label><input id="pf-display" data-f="display_name" maxlength="50" value="${esc(f.display_name)}"></div>
+      conta: `<div class="photo-row"><div class="photo" style="${this.photoUrl() ? `background-image:url('${esc(this.photoUrl())}')` : ''}">${this.photoUrl() ? '' : esc((f.display_name || '?')[0])}</div>
+          <div class="photo-acts"><label class="btn pri file-btn">${this.photoUrl() ? 'Trocar foto' : 'Adicionar foto'}<input type="file" accept="image/jpeg,image/png,image/webp,image/heic" id="pf-photo"></label>
+          ${this.photoUrl() ? '<button type="button" class="btn" data-act="remove-photo">Remover foto</button>' : ''}
+          <label class="check"><input type="checkbox" data-act="use-face" ${a.face ? 'checked' : ''} ${this.photoUrl() ? '' : 'disabled'}><span>Usar a foto no rosto do avatar</span></label>
+          <small id="pf-photo-status">A foto vira sua foto de perfil, visível para todo mundo. O reconhecimento do rosto acontece no seu aparelho.</small></div></div>
+        <div class="field"><label for="pf-display">Nome de exibição</label><input id="pf-display" data-f="display_name" maxlength="50" value="${esc(f.display_name)}"></div>
         <div class="field"><label for="pf-username">Nome de usuário</label><div class="at"><span>@</span><input id="pf-username" data-f="username" maxlength="24" value="${esc(f.username)}" autocapitalize="off" spellcheck="false"></div><small>De 3 a 24 caracteres: letras minúsculas, números, ponto ou sublinhado.</small></div>
         <div class="field"><label for="pf-bio">Bio</label><textarea id="pf-bio" data-f="bio" maxlength="160" rows="3" placeholder="Conte em poucas palavras o que você explora">${esc(f.bio)}</textarea><small id="pf-bio-n">${f.bio.length}/160</small></div>
         <div class="field"><label for="pf-pron">Pronomes</label><input id="pf-pron" data-f="pronouns" maxlength="30" list="pf-pron-list" value="${esc(f.pronouns)}" placeholder="Ex.: ela/dela"><datalist id="pf-pron-list">${PRONOUNS.map(x => `<option value="${x}"></option>`).join('')}</datalist></div>
@@ -77,10 +83,24 @@ export class ProfileScreen {
     }[this.tab];
     pane.innerHTML = html; pane.scrollTop = 0;
   }
+  photoUrl() { return this.pendingPhoto ? this.pendingPhoto.url : (this.removedPhoto ? null : this.p.avatar_url); }
+  async pickPhoto(file) {
+    const st = this.el.querySelector('#pf-photo-status');
+    if (!file) return; if (file.size > 15 * 1024 * 1024) { this.toast('A foto passa de 15 MB. Escolha uma menor.'); return; }
+    try {
+      const r = await analyzePhoto(file, (msg) => { st.textContent = msg; });
+      this.pendingPhoto = r; this.removedPhoto = false;
+      this.avatar = normalize({ ...this.avatar, face: { img: r.url, pts: r.pts }, skinColor: r.skin });
+      st.textContent = 'Rosto encontrado. Confira no avatar e toque em Salvar.'; this.touch(); this.renderPane();
+    } catch (err) {
+      st.textContent = err.message || 'Não foi possível usar essa foto.'; this.toast(st.textContent);
+    }
+  }
   refresh() {
     this.stage.set(this.avatar);
     this.el.querySelector('#pf-name').textContent = this.form.display_name || 'Sem nome';
     this.el.querySelector('#pf-user').textContent = '@' + (this.form.username || '');
+    const ph = this.el.querySelector('.nameplate .mini-photo'), u = this.photoUrl(); ph.style.backgroundImage = u ? `url('${u}')` : ''; ph.hidden = !u;
     this.el.querySelector('[data-act=save]').disabled = !this.dirty;
   }
   touch(rebuild = true) { this.dirty = true; if (rebuild) { cancelAnimationFrame(this.rb); this.rb = requestAnimationFrame(() => this.refresh()); } else this.refresh(); }
@@ -93,6 +113,7 @@ export class ProfileScreen {
     if (act === 'save') return this.save();
     if (act === 'focus') { const face = t.getAttribute('aria-pressed') !== 'true'; t.setAttribute('aria-pressed', face); t.textContent = face ? 'Ver corpo' : 'Ver rosto'; this.stage.setFocus(face ? 'face' : 'body'); return; }
     if (act === 'random') { this.avatar = randomAvatar(Math.random()); this.touch(); if (this.tab !== 'conta') this.renderPane(); return; }
+    if (act === 'remove-photo') { this.pendingPhoto = null; this.removedPhoto = true; this.avatar = normalize({ ...this.avatar, face: null, skinColor: '' }); this.touch(); this.renderPane(); return; }
     if (act === 'discard') { this.close(); return; }
     if (act === 'stay') { this.el.querySelector('.pf-dialog').hidden = true; return; }
     if (act === 'save-close') { this.save().then(ok => ok && this.close()); return; }
@@ -113,6 +134,17 @@ export class ProfileScreen {
   }
   input(e, committed) {
     const t = e.target;
+    if (t.id === 'pf-photo') { if (committed) this.pickPhoto(t.files[0]); return; }
+    if (t.dataset.act === 'use-face') {
+      if (!committed) return;
+      const pts = this.pendingPhoto ? this.pendingPhoto.pts : (this.lastFace && this.lastFace.pts) || (this.avatar.face && this.avatar.face.pts);
+      if (t.checked) {
+        const img = this.pendingPhoto ? this.pendingPhoto.url : this.p.avatar_url;
+        if (pts && img) this.avatar = normalize({ ...this.avatar, face: { img, pts }, skinColor: this.lastSkin || this.avatar.skinColor });
+        else { t.checked = false; this.toast('Adicione a foto de novo para usar no rosto.'); return; }
+      } else { this.lastFace = this.avatar.face; this.lastSkin = this.avatar.skinColor; this.avatar = normalize({ ...this.avatar, face: null, skinColor: '' }); }
+      this.touch(); return;
+    }
     if (t.dataset.f) {
       const k = t.dataset.f; this.form[k] = t.type === 'checkbox' ? t.checked : t.value;
       if (k === 'username') { const v = t.value.toLowerCase().replace(/[^a-z0-9._]/g, ''); if (v !== t.value) t.value = v; this.form.username = v; }
@@ -126,8 +158,18 @@ export class ProfileScreen {
   async save() {
     const btn = this.el.querySelector('[data-act=save]'); btn.disabled = true; btn.textContent = 'Salvando…';
     try {
+      let avatar = this.avatar;
+      if (this.pendingPhoto) {
+        btn.textContent = 'Enviando foto…';
+        const up = await this.api.uploadPhoto(this.pendingPhoto.blob, this.p.avatar_url);
+        this.p.avatar_url = up.avatar_url;
+        if (avatar.face && avatar.face.img === this.pendingPhoto.url) avatar = normalize({ ...avatar, face: { img: up.avatar_url, pts: avatar.face.pts } });
+        this.pendingPhoto = null;
+      } else if (this.removedPhoto) { await this.api.removePhoto(this.p.avatar_url); this.p.avatar_url = null; this.removedPhoto = false; }
+      if (avatar.face && avatar.face.img.startsWith('blob:')) avatar = normalize({ ...avatar, face: this.p.avatar_url ? { img: this.p.avatar_url, pts: avatar.face.pts } : null });
+      this.avatar = avatar; btn.textContent = 'Salvando…';
       const p = await this.api.updateProfile({ ...this.form, avatar: this.avatar });
-      this.p = p; this.form.username = p.username; this.form.website = p.website || ''; this.dirty = false;
+      this.p = { ...p, avatar_url: this.p.avatar_url }; this.form.username = p.username; this.form.website = p.website || ''; this.dirty = false;
       this.toast('Perfil salvo.'); this.onSaved && this.onSaved(p); if (this.tab === 'conta') this.renderPane(); return true;
     } catch (err) { this.toast(err.message || 'Não foi possível salvar. Tente de novo.'); return false; }
     finally { btn.textContent = 'Salvar'; this.refresh(); }

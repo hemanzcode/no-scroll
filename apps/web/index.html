@@ -209,6 +209,68 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .pcard{top:auto;bottom:16px;right:12px}
 }
 @media (max-width:560px){ .doors{grid-template-columns:1fr} .city-top h2{display:none} }
+/* Foto de perfil */
+.photo-row{display:flex;gap:16px;align-items:flex-start}
+.photo{width:88px;height:88px;border-radius:50%;flex:none;background:#1a2133 center/cover no-repeat;border:2px solid var(--line);display:grid;place-items:center;font:500 32px var(--display);color:var(--mute)}
+.photo-acts{display:flex;flex-direction:column;gap:8px;min-width:0}
+.photo-acts .check{border-top:0;padding-top:0}
+.ico-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.photo-acts small{color:var(--mute);font-size:12px;line-height:1.4}
+.file-btn{position:relative;overflow:hidden;cursor:pointer;align-self:flex-start}
+.file-btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.mini-photo{width:44px;height:44px;border-radius:50%;background:center/cover;border:2px solid var(--signal);margin-bottom:6px;display:block}
+/* Mensagens */
+.unread{font-style:normal;background:var(--signal);color:#1b1206;border-radius:999px;font-size:11px;font-weight:600;padding:1px 7px;margin-left:4px}
+.cav{display:inline-grid;place-items:center;border-radius:50%;flex:none;background:#1a2133 center/cover no-repeat;color:#fff;font-weight:600;font-size:14px}
+.cav.grp{background:linear-gradient(135deg,#3d4a73,#1c2133);border:1px solid var(--line)}
+.cav-gap{width:28px;flex:none}
+.chat-grid{flex:1;min-height:0;display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;padding:0 16px 16px}
+.clist,.thread{border:1px solid var(--line);border-radius:20px;background:var(--deep);display:flex;flex-direction:column;min-height:0;min-width:0}
+.clist-acts{display:flex;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
+.clist ul{list-style:none;margin:0;padding:6px;overflow:auto;flex:1}
+.citem{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px;border-radius:12px}
+.citem:hover{background:rgba(255,255,255,.04)}
+.citem[aria-current=true]{background:rgba(255,196,119,.1)}
+.cmeta{display:flex;flex-direction:column;min-width:0;flex:1}
+.cmeta b{font-weight:500;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmeta small{color:var(--mute);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cside{display:flex;flex-direction:column;align-items:flex-end;gap:4px;color:var(--mute);font-size:11.5px}
+.badge{font-style:normal;background:var(--signal);color:#1b1206;border-radius:999px;font-size:11px;font-weight:600;padding:1px 7px}
+.pad{padding:14px}
+.thread .empty{margin:auto;text-align:center;padding:24px;max-width:40ch}
+.thead{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tacts{display:flex;gap:6px;flex-wrap:wrap}
+.tacts .btn{min-height:34px;padding:6px 10px;font-size:12.5px}
+.icon-back{display:none}
+.msgs{list-style:none;margin:0;padding:14px;overflow:auto;flex:1;display:flex;flex-direction:column;gap:3px;overscroll-behavior:contain}
+.msg{display:flex;gap:8px;align-items:flex-end;max-width:78%}
+.msg.first{margin-top:8px}
+.msg.mine{align-self:flex-end;flex-direction:row-reverse}
+.msg.mine .cav-gap{display:none}
+.bubble{background:#161d30;border:1px solid var(--line);border-radius:16px 16px 16px 4px;padding:8px 12px;min-width:0}
+.msg.mine .bubble{background:rgba(255,196,119,.16);border-color:rgba(255,196,119,.35);border-radius:16px 16px 4px 16px}
+.bubble b{display:block;font-size:12px;color:var(--signal);font-weight:500;margin-bottom:2px}
+.bubble p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14.5px;line-height:1.45}
+.bubble time{display:block;font-size:10.5px;color:var(--mute);text-align:right;margin-top:2px}
+.sys{align-self:center;color:var(--mute);font-size:12.5px;padding:8px 12px;text-align:center}
+.composer{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);align-items:flex-end}
+.composer textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.05);padding:10px 12px;font-size:15px;color:var(--ink);min-height:44px;max-height:140px;line-height:1.4}
+.chat-dlg{width:min(460px,100%);max-height:86vh;overflow:auto}
+.people{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;max-height:46vh;overflow:auto}
+.people li{display:flex;align-items:center;gap:8px}
+.person{display:flex;align-items:center;gap:10px;flex:1;text-align:left;padding:8px;border-radius:10px;min-width:0}
+button.person:hover{background:rgba(255,255,255,.05)}
+.pcard .phead{gap:10px;justify-content:flex-start}
+.pcard .phead .x{margin-left:auto}
+@media (max-width:860px){
+  .chat-grid{grid-template-columns:minmax(0,1fr);padding:0 10px 10px}
+  .chat .thread{display:none}
+  .chat.in-thread .clist{display:none}
+  .chat.in-thread .thread{display:flex}
+  .icon-back{display:inline-flex}
+  .msg{max-width:88%}
+  .photo{width:72px;height:72px}
+}
 /* Publicação completa: abre por cima, o grafo continua atrás */
 .full{position:fixed;inset:0;background:rgba(4,6,12,.66);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);display:grid;place-items:center;padding:16px;z-index:10}
 .sheet{width:min(720px,100%);max-height:92%;overflow:auto;overscroll-behavior:contain;background:rgba(9,13,24,.97);border:1px solid var(--line);border-radius:20px;padding:22px clamp(18px,4vw,34px) 28px;display:flex;flex-direction:column;gap:14px}
@@ -231,16 +293,16 @@ button{cursor:pointer;background:none;border:0;padding:0}
   .door{padding:12px 14px;border-radius:14px}
   .door i{margin-top:2px}
   .home{gap:14px}
-  .brand{order:1}.pub-btn{order:1;min-height:38px;padding:0 12px}.search{order:2;flex:1;margin-left:0;min-width:0}.seg{order:3;width:100%}.seg button{flex:1}
-  .tools{left:auto;right:12px;top:118px;bottom:auto;flex-direction:row;gap:6px}
+  .brand{order:1}.pub-btn{order:1;min-height:38px;padding:0 12px}.ico-btn{padding:0 10px;position:relative}.ico-btn .lbl-t{display:none}.ico-btn .unread{position:absolute;top:-4px;right:-6px;margin:0}.me-btn{order:1}.search{order:2;flex:1 1 100%;margin-left:0;min-width:0}.seg{order:3;width:100%}.seg button{flex:1}
+  .tools{left:auto;right:12px;top:172px;bottom:auto;flex-direction:row;gap:6px}
   .tools button{width:40px;height:40px}
   #btn-mode{display:grid}
   .trail{display:none}
   .hint{bottom:18px}
   .panel{left:0;right:0;top:auto;bottom:0;width:auto;max-height:50%;border-radius:20px 20px 0 0;border-bottom:0;transform:translateY(105%);padding-bottom:26px}
   .panel.on{transform:none}
-  .toast,.banner{top:168px}
-  .legend{left:12px;right:12px;top:166px;bottom:auto;width:auto;max-height:calc(100% - 180px)}
+  .toast,.banner{top:222px}
+  .legend{left:12px;right:12px;top:220px;bottom:auto;width:auto;max-height:calc(100% - 180px)}
   .full{padding:0;place-items:end center}
   .sheet{max-height:94%;border-radius:20px 20px 0 0}
 }
@@ -262,7 +324,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
     <button class="door" id="door-city"><b>Cidade</b><span>Os avatares de todo mundo andando pelas ruas. Você controla o seu.</span><i class="mono">Andar pela cidade</i></button>
     <button class="door" id="door-cont"><b>Continuar Explorando</b><span id="cont-desc">Volta ao último ponto visitado, com a mesma câmera e o mesmo caminho.</span><i class="mono" id="meta-cont">&nbsp;</i></button>
   </div>
-  <p class="home-foot"><span class="mono sim">Protótipo da etapa 1 · dados simulados</span><button class="btn" id="door-profile">Seu perfil e avatar</button></p>
+  <p class="home-foot"><span class="mono sim">Protótipo da etapa 1 · dados simulados</span><button class="btn" id="door-profile">Seu perfil e avatar</button><button class="btn" id="door-chat">Mensagens <i class="unread" hidden></i></button></p>
 </main>
 
 <div id="hud" hidden>
@@ -273,7 +335,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
       <button role="tab" id="tab-me" aria-selected="false">Meu Universo</button>
       <button role="tab" id="tab-global" aria-selected="true">Universo Global</button>
     </div>
-    <button class="btn pub-btn" id="btn-city">Cidade</button>
+    <button class="btn pub-btn ico-btn" id="btn-city" aria-label="Cidade"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V9l5-3v15M10 21V4l9 4v13M13 10h3M13 14h3M7 12h1M7 16h1"/></svg><span class="lbl-t">Cidade</span></button>
+    <button class="btn pub-btn ico-btn" id="btn-chat" aria-label="Mensagens"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="lbl-t">Mensagens</span><i class="unread" hidden></i></button>
     <form class="search" id="search" autocomplete="off">
       <input id="q" type="search" placeholder="Buscar assunto, autor ou ideia" aria-label="Buscar">
       <ul class="results" id="results" hidden></ul>
