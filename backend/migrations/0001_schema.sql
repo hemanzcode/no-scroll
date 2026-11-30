@@ -225,7 +225,8 @@ end $$;
 grant usage on schema public to anon, authenticated;
 grant select on public.profiles, public.topics, public.posts, public.graph_edges, public.post_embeddings to anon, authenticated;
 grant select, insert, delete on public.saved_posts to authenticated;
-grant select on public.edge_reactions to authenticated;
+-- A política de leitura das conexões consulta edge_reactions; visitantes precisam de SELECT (o RLS devolve zero linhas)
+grant select on public.edge_reactions to anon, authenticated;
 grant insert, update, delete on public.posts to authenticated;
 grant insert, delete on public.graph_edges to authenticated;
 grant update (display_name, username, bio, avatar_url) on public.profiles to authenticated;
