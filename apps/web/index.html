@@ -65,6 +65,8 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .tools button:hover{border-color:var(--signal);color:var(--signal)}
 .tools button[aria-pressed=true]{border-color:var(--signal);color:var(--signal)}
 .tools svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#btn-spin[aria-pressed=true] svg{animation:orbit 3.2s linear infinite}
+@keyframes orbit{to{transform:rotate(360deg)}}
 #btn-mode{display:none;width:auto;border-radius:22px;padding:0 12px;font-size:12px;font-weight:500}
 .trail{position:fixed;left:76px;bottom:22px;display:flex;align-items:center;gap:6px;max-width:calc(100vw - 500px);overflow:hidden;white-space:nowrap;color:var(--mute);font-size:12.5px}
 .trail button{color:var(--mute);max-width:150px;overflow:hidden;text-overflow:ellipsis;padding:6px 2px}
@@ -197,6 +199,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 
   <nav class="tools" aria-label="Controles de navegação">
     <button id="btn-mode" aria-pressed="false" title="Alterna o gesto de um dedo">Mover</button>
+    <button id="btn-spin" aria-pressed="false" title="Rotação automática (R)" aria-label="Rotação automática"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9.5" ry="4.2"/><circle cx="12" cy="12" r="2.2"/><path d="M18.6 5.6l2.1.4-.6 2.1"/></svg></button>
     <button id="btn-back" title="Voltar ao ponto anterior" aria-label="Voltar ao ponto anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
     <button id="btn-center" title="Centralizar o universo" aria-label="Centralizar o universo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
     <button id="btn-in" title="Aproximar" aria-label="Aproximar"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>

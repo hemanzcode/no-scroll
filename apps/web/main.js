@@ -330,7 +330,7 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 let hTimer = 0;
 function showHint() {
   const h = $('hint'); h.style.opacity = 1;
-  h.textContent = mobile ? 'Um dedo move · pinça dá zoom · dois dedos giram · toque seleciona · dois toques expandem' : 'Arraste para girar · roda do mouse para zoom · botão direito para mover · clique seleciona · duplo clique expande';
+  h.textContent = mobile ? 'Um dedo move · pinça dá zoom · dois dedos giram · toque seleciona · dois toques expandem · botão de órbita gira sozinho' : 'Arraste para girar · roda do mouse para zoom · botão direito para mover · clique seleciona · duplo clique expande · R liga a rotação';
   clearTimeout(hTimer); hTimer = setTimeout(hideHint, 9000);
 }
 function hideHint() { $('hint').style.opacity = 0; }
@@ -347,6 +347,14 @@ $('btn-center').onclick = () => space.overview();
 $('btn-in').onclick = () => space.rig.zoom(0.62);
 $('btn-out').onclick = () => space.rig.zoom(1.6);
 $('btn-mode').onclick = () => { const r = space.rig, rot = r.touchMode !== 'rotate'; r.touchMode = rot ? 'rotate' : 'pan'; $('btn-mode').textContent = rot ? 'Girar' : 'Mover'; $('btn-mode').setAttribute('aria-pressed', rot); toast(rot ? 'Um dedo agora gira a perspectiva.' : 'Um dedo agora move pelo espaço.'); };
+const SPIN_KEY = 'noscroll.spin';
+function setSpin(on, quiet) {
+  space.rig.spin = on; $('btn-spin').setAttribute('aria-pressed', on);
+  try { localStorage.setItem(SPIN_KEY, on ? '1' : '0'); } catch (e) {}
+  if (!quiet) toast(on ? 'Rotação ligada. O universo gira ao redor do ponto em foco e pausa quando você mexe.' : 'Rotação desligada.');
+}
+$('btn-spin').onclick = () => setSpin(!space.rig.spin);
+try { if (localStorage.getItem(SPIN_KEY) === '1' && !calm) setSpin(true, true); } catch (e) {}
 $('btn-legend').onclick = () => { const l = $('legend'); l.hidden = !l.hidden; $('btn-legend').setAttribute('aria-pressed', !l.hidden); };
 $('keep-path').onchange = (e) => { ui.keepPath = e.target.checked; persist(); toast(ui.keepPath ? 'Seu caminho volta a ser guardado.' : 'Seu caminho não será guardado.'); };
 addEventListener('keydown', (e) => {
@@ -356,6 +364,7 @@ addEventListener('keydown', (e) => {
   else if (ui.home || !$('full').hidden) return;
   else if (e.key === 'ArrowLeft') r.vT += 0.03; else if (e.key === 'ArrowRight') r.vT -= 0.03;
   else if (e.key === 'ArrowUp') r.vP += 0.02; else if (e.key === 'ArrowDown') r.vP -= 0.02;
+  else if (e.key === 'r' || e.key === 'R') setSpin(!r.spin);
   else if (e.key === '+' || e.key === '=') r.zoom(0.7); else if (e.key === '-') r.zoom(1.45);
 });
 addEventListener('pagehide', persist);

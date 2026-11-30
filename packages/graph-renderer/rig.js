@@ -7,7 +7,9 @@ export class Rig {
     this.cam = camera; this.dom = dom; this.cb = { onTap, onDouble, onHover, onInput };
     this.t = new Vector3(); this.theta = 0.5; this.phi = 1.32; this.r = 150;
     this.vT = 0; this.vP = 0; this.vPan = new Vector3(); this.vR = 0;
-    this.touchMode = 'pan'; this.auto = 0; this.tween = null; this.enabled = true;
+    this.touchMode = 'pan'; this.auto = 0;
+    // Rotação contínua (imersão): gira ao redor do ponto focado e pausa enquanto a pessoa interage.
+    this.spin = false; this.spinSpeed = 0.0024; this.spinVel = 0; this.lastInput = 0; this.spinDir = 1; this.tween = null; this.enabled = true;
     this.ptrs = new Map(); this.lastTap = null;
     const o = { passive: false };
     dom.addEventListener('pointerdown', e => this.down(e), o);
@@ -17,12 +19,12 @@ export class Rig {
     dom.addEventListener('wheel', e => { e.preventDefault(); if (!this.enabled) return; this.stop(); this.vR += e.deltaY * (e.ctrlKey ? 0.004 : 0.00045); }, o);
     dom.addEventListener('contextmenu', e => e.preventDefault());
   }
-  stop() { this.tween = null; this.onStop && this.onStop(); this.cb.onInput && this.cb.onInput(); }
+  stop() { this.lastInput = performance.now(); this.tween = null; this.onStop && this.onStop(); this.cb.onInput && this.cb.onInput(); }
   down(e) {
     if (!this.enabled) return;
     try { this.dom.setPointerCapture(e.pointerId); } catch (err) {}
     this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), btn: e.button, shift: e.shiftKey, type: e.pointerType });
-    this.pinch = null; this.vT = this.vP = 0; this.vPan.set(0, 0, 0);
+    this.pinch = null; this.vT = this.vP = 0; this.vPan.set(0, 0, 0); this.lastInput = performance.now();
   }
   move(e) {
     const p = this.ptrs.get(e.pointerId);
@@ -33,7 +35,7 @@ export class Rig {
     if (this.ptrs.size === 1) {
       if (!p.moved) return;
       const rotate = p.type === 'mouse' ? (p.btn === 0 && !p.shift) : this.touchMode === 'rotate';
-      if (rotate) { this.vT = -dx * 0.0055; this.vP = -dy * 0.0055; this.theta += this.vT; this.phi += this.vP; }
+      if (rotate) { if (dx) this.spinDir = dx < 0 ? 1 : -1; this.vT = -dx * 0.0055; this.vP = -dy * 0.0055; this.theta += this.vT; this.phi += this.vP; }
       else this.pan(dx, dy, true);
     } else if (this.ptrs.size === 2) {
       const [a, b] = [...this.ptrs.values()];
@@ -78,7 +80,11 @@ export class Rig {
       this.theta += this.vT; this.phi += this.vP; this.t.add(this.vPan);
       this.vT *= 0.92; this.vP *= 0.92; this.vPan.multiplyScalar(0.9);
       this.theta += this.auto;
-    }
+      const now = performance.now(), active = this.spin && now - this.lastInput > 1600;
+      this.spinVel += ((active ? this.spinSpeed * this.spinDir : 0) - this.spinVel) * 0.03;
+      this.theta += this.spinVel;
+      if (active) this.phi += Math.sin(now * 0.00021) * 0.00055; // leve balanço vertical para dar profundidade
+    } else this.spinVel *= 0.8;
     this.r *= Math.exp(this.vR); this.vR *= 0.82;
     this.phi = Math.max(0.12, Math.min(Math.PI - 0.12, this.phi)); this.r = Math.max(13, Math.min(330, this.r));
     const s = Math.sin(this.phi);
