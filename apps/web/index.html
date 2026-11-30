@@ -122,7 +122,10 @@ button{cursor:pointer;background:none;border:0;padding:0}
 
 .pub-btn{background:var(--deep);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:999px;min-height:42px;padding:0 16px}
 .media.real img,.media.real video{display:block;width:100%;max-height:60vh;object-fit:contain;background:#000}
-.media.real audio{display:block;width:100%;margin:14px 0}
+.media.real audio{display:block;width:calc(100% - 16px);margin:4px 8px 10px}
+.media.real .wave{display:block;width:100%;height:auto;cursor:pointer}
+.panel .media.real video{max-height:46vh}
+@media (max-width:760px){.panel .media.real video{max-height:30vh}}
 .pub label{display:flex;flex-direction:column;gap:6px;font-size:13.5px;color:#c5cce0}
 .pub input,.pub textarea,.pub select{border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.05);padding:10px 12px;font-size:15px;color:var(--ink);min-height:44px;width:100%}
 .pub select option{background:#0b1020;color:var(--ink)}

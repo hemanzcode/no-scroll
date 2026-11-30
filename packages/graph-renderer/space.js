@@ -4,7 +4,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { TOPICS } from '../domain/data.js';
-import { drawCard, labelCanvas, glowCanvas, thumbHooks, TYPES, CW, CH } from './cards.js';
+import { drawCard, labelCanvas, glowCanvas, thumbHooks, live, TYPES, CW, CH } from './cards.js';
 import { Rig } from './rig.js';
 
 const VOID = 0x04060c;
@@ -169,6 +169,8 @@ export class Space {
       o.card.material.opacity = lod * dim * grow; o.card.visible = lod > 0.01;
       o.glow.material.opacity = (0.3 + (1 - lod) * 0.6) * (dim < 1 ? 0.5 : 1) * grow;
     }
+    this.liveTick = (this.liveTick || 0) + 1;
+    if (this.liveTick % 2 === 0) for (const [id, el] of live) if (!el.paused && this.objs.has(id)) this.redraw(id);
     if (moved || this.edgesDirty) { this._updateEdges(); this.edgesDirty = false; }
     this._updateLabels();
     const f = this.off; f.x += (f.tx - f.x) * 0.12; f.y += (f.ty - f.y) * 0.12;

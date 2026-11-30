@@ -89,7 +89,22 @@ export function drawMedia(c, w, h, post, t = 0) {
   c.restore();
 }
 
+// Forma de onda real do áudio publicado (calculada uma vez, no navegador).
+const peaks = new Map();
+function resample(src, n) { const out = []; for (let i = 0; i < n; i++) { const a = Math.floor(i / n * src.length), b = Math.max(a + 1, Math.floor((i + 1) / n * src.length)); let m = 0; for (let j = a; j < b; j++) m = Math.max(m, src[j]); out.push(m); } return out; }
+function loadPeaks(post) {
+  if (peaks.has(post.id)) return; peaks.set(post.id, null);
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  fetch(post.media_url).then(r => r.arrayBuffer()).then(buf => new Promise((res, rej) => { const ac = new AC(); ac.decodeAudioData(buf, (d) => { ac.close(); res(d); }, rej); }))
+    .then(d => {
+      const ch = d.getChannelData(0), N = 200, step = Math.floor(ch.length / N) || 1, raw = [];
+      for (let i = 0; i < N; i++) { let m = 0; for (let j = i * step; j < Math.min(ch.length, (i + 1) * step); j += 8) m = Math.max(m, Math.abs(ch[j])); raw.push(m); }
+      const top = Math.max(...raw) || 1; peaks.set(post.id, raw.map(v => Math.max(.06, v / top)));
+      thumbHooks.forEach(f => f(post.id));
+    }).catch(() => {});
+}
 export function waveform(post, n = 44) {
+  if (post.media_url && post.content_type === 'audio') { loadPeaks(post); const p = peaks.get(post.id); if (p) return resample(p, n); }
   const r = rng(hash(post.id + 'w')), out = [];
   for (let i = 0; i < n; i++) out.push(Math.max(.08, (0.25 + r() * .75) * (.45 + .55 * Math.abs(Math.sin(i / n * 3.14 * (1.5 + (hash(post.id) % 3)))))));
   return out;
@@ -121,6 +136,9 @@ function pill(c, text, x, y, color, bg = 'rgba(4,6,12,.78)', right = false) {
 
 const thumbs = new Map();
 export const thumbHooks = [];
+// Mídia tocando agora (id -> elemento <video>/<audio>): o cartão no grafo mostra a reprodução ao vivo.
+export const live = new Map();
+function cover(c, el, sw, sh, x, y, w, h) { const k = Math.max(w / sw, h / sh), dw = sw * k, dh = sh * k; c.drawImage(el, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); }
 function thumb(post) {
   let t = thumbs.get(post.id);
   if (!t) {
@@ -129,6 +147,12 @@ function thumb(post) {
       const img = new Image(); img.crossOrigin = 'anonymous';
       img.onload = () => { const k = Math.max(288 / img.width, 210 / img.height), w = img.width * k, h = img.height * k; t.getContext('2d').drawImage(img, (288 - w) / 2, (210 - h) / 2, w, h); thumbHooks.forEach(f => f(post.id)); };
       img.src = post.media_url;
+    }
+    if (post.media_url && post.content_type === 'video') { // primeiro quadro do vídeo real como miniatura
+      const v = document.createElement('video'); v.crossOrigin = 'anonymous'; v.muted = true; v.playsInline = true; v.preload = 'metadata';
+      v.onloadedmetadata = () => { try { v.currentTime = Math.min(1, (v.duration || 2) * 0.1); } catch (e) {} };
+      v.onseeked = () => { try { cover(t.getContext('2d'), v, v.videoWidth, v.videoHeight, 0, 0, 288, 210); thumbHooks.forEach(f => f(post.id)); } catch (e) {} v.removeAttribute('src'); v.load(); };
+      v.src = post.media_url;
     }
   }
   return t;
@@ -172,15 +196,20 @@ export function drawCard(c, post, st = {}) {
     wrap(c, post.content_text, mw - 28, Math.floor((my + mh - top - 4) / 19)).forEach((l, i) => c.fillText(l, mx + 14, top + i * 19));
   } else if (post.content_type === 'audio') {
     c.fillStyle = 'rgba(183,156,255,.07)'; c.fillRect(mx, my, mw, mh);
-    drawWave(c, mx + 16, my + 34, mw - 32, 104, post, T.tint);
+    const el = live.get(post.id), prog = el && el.duration ? el.currentTime / el.duration : -1;
+    drawWave(c, mx + 16, my + 34, mw - 32, 104, post, T.tint, prog);
+    if (el) pill(c, el.paused ? 'PAUSADO' : 'TOCANDO', mx + 8, my + 8, SIGNAL);
     c.font = `600 15px ${SANS}`; c.fillStyle = INK; wrap(c, post.title, mw - 28, 2).forEach((l, i) => c.fillText(l, mx + 14, my + 166 + i * 19));
   } else {
-    c.drawImage(thumb(post), mx, my, mw, mh);
+    const el = live.get(post.id), playing = el && el.readyState >= 2 && el.videoWidth;
+    if (playing) { c.fillStyle = '#000'; c.fillRect(mx, my, mw, mh); cover(c, el, el.videoWidth, el.videoHeight, mx, my, mw, mh); }
+    else c.drawImage(thumb(post), mx, my, mw, mh);
     const g = c.createLinearGradient(0, my + mh * .45, 0, my + mh); g.addColorStop(0, 'rgba(4,6,12,0)'); g.addColorStop(1, 'rgba(4,6,12,.86)');
     c.fillStyle = g; c.fillRect(mx, my, mw, mh);
     c.font = `600 15px ${SANS}`; c.fillStyle = INK; const tl = wrap(c, post.title, mw - 28, 2);
     tl.forEach((l, i) => c.fillText(l, mx + 14, my + mh - 14 - (tl.length - 1 - i) * 19));
-    if (post.content_type === 'video') {
+    if (playing && el.duration) { c.fillStyle = SIGNAL; c.fillRect(mx, my + mh - 4, mw * el.currentTime / el.duration, 4); }
+    if (post.content_type === 'video' && !(playing && !el.paused)) {
       c.beginPath(); c.arc(mx + mw / 2, my + mh / 2 - 14, 26, 0, 6.28); c.fillStyle = 'rgba(4,6,12,.6)'; c.fill(); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1.5; c.stroke();
       c.beginPath(); c.moveTo(mx + mw / 2 - 8, my + mh / 2 - 26); c.lineTo(mx + mw / 2 + 13, my + mh / 2 - 14); c.lineTo(mx + mw / 2 - 8, my + mh / 2 - 2); c.closePath(); c.fillStyle = '#fff'; c.fill();
     }

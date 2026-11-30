@@ -33,7 +33,9 @@ export async function connectSupabase(url, key) {
     return { ...p, topic: TOPICS[p.topic] ? p.topic : Object.keys(TOPICS)[0], year: d.getFullYear(), date: `${MONTHS[d.getMonth()]} ${d.getFullYear()}`,
       media_url: p.media_reference ? sb.storage.from('media').getPublicUrl(p.media_reference).data.publicUrl : null };
   };
+  const refreshTopics = async () => { for (const t of ok(await sb.from('topics').select('id,name,hue'))) TOPICS[t.id] = { name: t.name, hue: t.hue }; };
   const graph = async (g) => {
+    if ((g.nodes || []).some(p => p.topic && !TOPICS[p.topic])) await refreshTopics();
     const nodes = (g.nodes || []).map(post);
     const missing = [...new Set(nodes.map(n => n.author_id).filter(id => !USERS[id]))];
     if (missing.length) addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue').in('id', missing)));
@@ -70,6 +72,7 @@ export async function connectSupabase(url, key) {
     },
     async createPost({ content_type, title, content_text, keywords, topic, visibility, file, duration }) {
       needAuth();
+      const tp = ok(await sb.rpc('ensure_topic', { p_name: topic })); TOPICS[tp.id] = { name: tp.name, hue: tp.hue }; topic = tp.id;
       let media_reference = null;
       if (file) {
         const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');

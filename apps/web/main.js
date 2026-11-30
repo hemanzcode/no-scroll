@@ -3,7 +3,7 @@ import { connectSupabase } from '../../packages/api-client/supabaseApi.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { GraphEngine } from '../../packages/graph-engine/engine.js';
 import { Space, EDGE_STYLE } from '../../packages/graph-renderer/space.js';
-import { TYPES, drawMedia, drawWave } from '../../packages/graph-renderer/cards.js';
+import { TYPES, drawMedia, drawWave, live } from '../../packages/graph-renderer/cards.js';
 import { TOPICS, USERS, userOf, topicOf, hash, rng } from '../../packages/domain/data.js';
 
 let api = mockApi;
@@ -83,9 +83,20 @@ function onTap(id) {
   if (ui.home) return;
   $('results').hidden = true;
   if (ui.link) { if (id && id !== ui.link.from) askLinkNote(id); return; }
+  if (id && id === engine.session.selected && togglePlayback()) return;
   if (id) select(id); else if (engine.session.selected) deselect();
 }
-function onDouble(id) { if (ui.home || ui.link || !id) return; select(id); expand(id); }
+let lastToggle = 0;
+function togglePlayback() {
+  const m = document.querySelector('#panel video, #panel audio'); if (!m) return false;
+  if (m.paused) m.play().catch(() => toast('Toque no player do painel para reproduzir.')); else m.pause();
+  lastToggle = performance.now(); return true;
+}
+function onDouble(id) {
+  if (ui.home || ui.link || !id) return;
+  if (performance.now() - lastToggle < 450) togglePlayback(); // o primeiro toque do duplo não deve mudar a reprodução
+  select(id); expand(id);
+}
 function select(id, opts) {
   if (!engine.nodes.has(id)) return;
   stopPlayer(); engine.select(id, opts); space.focus(id); renderAll(); persistSoon();
@@ -106,6 +117,7 @@ function secs(d) { const [m, s] = d.split(':').map(Number); return m * 60 + s; }
 function fmt(t) { return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0'); }
 function stopPlayer() {
   document.querySelectorAll('video,audio').forEach(m => { try { m.pause(); } catch (e) {} });
+  const ids = [...live.keys()]; live.clear(); ids.forEach(id => space.redraw(id));
   if (!player) return;
   cancelAnimationFrame(player.raf); clearInterval(player.iv);
   try { player.ac && player.ac.close(); } catch (e) {}
@@ -132,8 +144,21 @@ function mediaBlock(post, big) {
   wrap.className = 'media';
   if (post.media_url) { // mídia real enviada pelo autor
     const tag = post.content_type === 'imagem' ? 'img' : post.content_type, m = document.createElement(tag);
-    m.src = post.media_url; if (tag === 'img') m.alt = post.title; else { m.controls = true; m.preload = 'metadata'; m.playsInline = true; }
-    wrap.classList.add('real'); wrap.append(m); return wrap;
+    wrap.classList.add('real');
+    if (tag === 'img') { m.src = post.media_url; m.alt = post.title; wrap.append(m); return wrap; }
+    m.controls = true; m.preload = 'metadata'; m.playsInline = true; m.crossOrigin = 'anonymous'; m.src = post.media_url;
+    if (tag === 'audio') { // forma de onda real acima do player, acompanhando a reprodução
+      const cv = document.createElement('canvas'), c = cv.getContext('2d'); cv.width = 720; cv.height = 200; cv.className = 'wave';
+      const paint = () => { c.clearRect(0, 0, 720, 200); drawWave(c, 24, 20, 672, 160, post, TYPES.audio.tint, m.duration ? m.currentTime / m.duration : 0, 72); };
+      paint(); m.addEventListener('timeupdate', paint); m.addEventListener('loadedmetadata', paint); setTimeout(paint, 1500); setTimeout(paint, 4000);
+      cv.onclick = (e) => { if (!m.duration) return; const b = cv.getBoundingClientRect(); m.currentTime = Math.max(0, Math.min(1, (e.clientX - b.left - b.width * 24 / 720) / (b.width * 672 / 720))) * m.duration; if (m.paused) m.play().catch(() => {}); };
+      wrap.append(cv);
+    }
+    // enquanto toca, o cartão no universo mostra a reprodução ao vivo
+    m.addEventListener('play', () => { document.querySelectorAll('video,audio').forEach(o => { if (o !== m) o.pause(); }); live.clear(); live.set(post.id, m); });
+    m.addEventListener('pause', () => space.redraw(post.id));
+    m.addEventListener('ended', () => space.redraw(post.id));
+    wrap.append(m); return wrap;
   }
   const cv = document.createElement('canvas'), c = cv.getContext('2d');
   const isAudio = post.content_type === 'audio';
@@ -256,7 +281,7 @@ function askLinkNote(to) {
 function cancelLink() { if (!ui.link) return; ui.link = null; $('banner').hidden = true; renderPanel(); }
 
 /* ---------- publicar ---------- */
-const ACCEPT = { imagem: 'image/jpeg,image/png,image/webp,image/gif', video: 'video/mp4,video/webm', audio: 'audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/webm' };
+const ACCEPT = { imagem: 'image/jpeg,image/png,image/webp,image/gif', video: 'video/mp4,video/webm,video/quicktime', audio: 'audio/*' };
 function mediaDuration(file, kind) {
   return new Promise((res) => {
     const m = document.createElement(kind === 'video' ? 'video' : 'audio'), url = URL.createObjectURL(file);
@@ -271,10 +296,10 @@ function openPublish() {
   el.innerHTML = `<form class="sheet pub" id="pub-form" role="dialog" aria-modal="true" aria-label="Nova publicação">
     <div class="phead"><span class="badge mono" style="--tint:var(--signal)">NOVA PUBLICAÇÃO</span><button type="button" class="x" data-act="closefull" aria-label="Fechar">×</button></div>
     <label>Formato<select id="pub-type"><option value="texto">Texto</option><option value="imagem">Imagem</option><option value="video">Vídeo</option><option value="audio">Áudio</option></select></label>
-    <label id="pub-file-row" hidden>Arquivo (até 10 MB)<input type="file" id="pub-file"></label>
+    <label id="pub-file-row" hidden>Arquivo (até 25 MB)<input type="file" id="pub-file"></label>
     <label>Título<input id="pub-title" maxlength="140" required placeholder="Uma linha que diga do que se trata"></label>
     <label><span id="pub-text-label">Texto</span><textarea id="pub-text" rows="5" maxlength="5000" placeholder="Escreva sua ideia"></textarea></label>
-    <label>Assunto<select id="pub-topic">${Object.entries(TOPICS).map(([id, t]) => `<option value="${esc(id)}">${esc(t.name)}</option>`).join('')}</select></label>
+    <label>Assunto<input id="pub-topic" list="pub-topics" maxlength="40" required placeholder="Escreva o assunto, ex.: Gatos, Jogos, Culinária"><datalist id="pub-topics">${Object.values(TOPICS).map(t => `<option value="${esc(t.name)}"></option>`).join('')}</datalist></label>
     <label>Palavras-chave (até 5, separadas por vírgula)<input id="pub-kws" maxlength="120" placeholder="Ex.: sintetizadores, ruído, composição"></label>
     <label>Quem pode ver<select id="pub-vis"><option value="publica">Todos (Universo Global)</option><option value="privada">Só eu (Meu Universo)</option></select></label>
     <p class="mono sub" style="text-transform:none">Você não precisa criar conexões agora. Dá para conectar depois, pelo painel da publicação.</p>
@@ -287,16 +312,18 @@ function openPublish() {
     const t = type.value, file = $('pub-file').files[0], title = $('pub-title').value.trim(), text = $('pub-text').value.trim();
     if (t !== 'texto' && !file) return toast('Escolha o arquivo da publicação.');
     if (t === 'texto' && !text) return toast('Escreva o texto da publicação.');
-    if (file && file.size > 10 * 1024 * 1024) return toast('O arquivo passa de 10 MB. Escolha um menor.');
+    if (file && file.size > 25 * 1024 * 1024) return toast('O arquivo passa de 25 MB. Escolha um menor.');
     let kws = $('pub-kws').value.split(',').map(k => k.trim()).filter(Boolean).slice(0, 5);
-    if (!kws.length) kws = [TOPICS[$('pub-topic').value].name];
+    const topicName = $('pub-topic').value.trim().replace(/\s+/g, ' ');
+    if (topicName.length < 2) return toast('Escreva o assunto da publicação.');
+    if (!kws.length) kws = [topicName];
     const go = $('pub-go'); go.disabled = true; go.textContent = 'Publicando…';
     try {
       const duration = file && t !== 'imagem' ? await mediaDuration(file, t) : null;
-      const post = await api.createPost({ content_type: t, title, content_text: text, keywords: kws, topic: $('pub-topic').value, visibility: $('pub-vis').value, file, duration });
+      const post = await api.createPost({ content_type: t, title, content_text: text, keywords: kws, topic: topicName, visibility: $('pub-vis').value, file, duration });
       closeFull();
       if (post.visibility !== 'publica' && engine.scope !== 'pessoal') { toast('Publicada. Ela está no Meu Universo, visível só para você.'); refreshHome(); return; }
-      engine.insert(post); select(post.id); toast('Publicada. Use Criar conexão para ligá-la a outras ideias.'); refreshHome();
+      engine.insert(post); select(post.id); space.redrawAll(); toast('Publicada. Use Criar conexão para ligá-la a outras ideias.'); refreshHome();
     } catch (err) { go.disabled = false; go.textContent = 'Publicar'; toast(err.message || 'Não foi possível publicar.'); }
   };
   $('pub-title').focus();

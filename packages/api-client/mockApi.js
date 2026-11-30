@@ -70,6 +70,7 @@ export const api = {
     return wait(hits);
   },
 
+  createPost() { throw new Error('Publicar fica disponível na versão conectada ao banco.'); },
   advanceEdge(id) {
     const e = edges.find(x => x.id === id); if (!e) return null;
     if (e.status === 'inferida') e.status = 'proposta';
