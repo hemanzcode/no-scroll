@@ -1,0 +1,85 @@
+// Cliente real (Supabase). Mesmo contrato do mockApi: o motor de grafos não muda.
+// Toda regra de visibilidade está no banco (RLS + funções), não aqui.
+import { createClient } from '@supabase/supabase-js';
+import { USERS, TOPICS } from '../domain/data.js';
+
+const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('tempo esgotado')), ms))]);
+
+export async function connectSupabase(url, key) {
+  const sb = createClient(url, key);
+  const ok = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
+
+  // Falha rápido quando a rede está bloqueada (ex.: prévia sem acesso externo).
+  const topics = ok(await timeout(sb.from('topics').select('id,name,hue'), 6000));
+  if (!topics.length) throw new Error('banco sem dados');
+
+  let session = (await sb.auth.getSession()).data.session;
+  if (!session) { const r = await sb.auth.signInAnonymously(); session = r.error ? null : r.data.session; }
+  let me = null;
+  if (session) { try { me = ok(await sb.rpc('my_profile_id')); } catch (e) {} }
+
+  for (const k of Object.keys(TOPICS)) delete TOPICS[k];
+  for (const t of topics) TOPICS[t.id] = { name: t.name, hue: t.hue };
+  for (const k of Object.keys(USERS)) delete USERS[k];
+  const addUsers = (rows) => { for (const u of rows) USERS[u.id] = { username: u.username, display_name: u.id === me ? 'Você' : u.display_name, hue: u.hue }; };
+  addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue').limit(500)));
+
+  const saved = new Set();
+  if (me) for (const r of ok(await sb.from('saved_posts').select('post_id'))) saved.add(r.post_id);
+
+  const post = (p) => {
+    const d = new Date(p.created_at);
+    return { ...p, topic: TOPICS[p.topic] ? p.topic : Object.keys(TOPICS)[0], year: d.getFullYear(), date: `${MONTHS[d.getMonth()]} ${d.getFullYear()}`,
+      media_url: p.media_reference ? sb.storage.from('media').getPublicUrl(p.media_reference).data.publicUrl : null };
+  };
+  const graph = async (g) => {
+    const nodes = (g.nodes || []).map(post);
+    const missing = [...new Set(nodes.map(n => n.author_id).filter(id => !USERS[id]))];
+    if (missing.length) addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue').in('id', missing)));
+    return { nodes, edges: g.edges || [], remaining: g.remaining || 0 };
+  };
+  const needAuth = () => { if (!me) throw new Error('Entrada anônima indisponível. Tente recarregar.'); };
+
+  return {
+    live: true, canWrite: !!me, me, users: USERS, topics: TOPICS,
+    isSaved: (id) => saved.has(id),
+    async toggleSaved(id) {
+      needAuth();
+      if (saved.has(id)) { ok(await sb.from('saved_posts').delete().eq('post_id', id).eq('profile_id', me)); saved.delete(id); }
+      else { ok(await sb.from('saved_posts').insert({ post_id: id, profile_id: me })); saved.add(id); }
+      return saved.has(id);
+    },
+    async stats() {
+      const g = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('visibility', 'publica');
+      const mine = me ? await sb.from('posts').select('id', { count: 'exact', head: true }).eq('author_id', me) : { count: 0 };
+      return { global: g.count || 0, personal: (mine.count || 0) + saved.size, topics: Object.keys(TOPICS).length };
+    },
+    seed: async (scope, perTopic = 3) => graph(ok(await sb.rpc('graph_seed', { p_scope: scope, p_per_topic: perTopic }))),
+    neighborhood: async (id, scope, loaded, limit = 5) => graph(ok(await sb.rpc('graph_neighborhood', { p_node: id, p_scope: scope, p_loaded: loaded, p_limit: limit }))),
+    byIds: async (ids, scope) => graph(ok(await sb.rpc('graph_by_ids', { p_ids: ids, p_scope: scope }))),
+    edgesAmong: async (ids, scope) => ok(await sb.rpc('graph_edges_among', { p_ids: ids, p_scope: scope })) || [],
+    search: async (q) => (await graph({ nodes: ok(await sb.rpc('graph_search', { p_q: q })) })).nodes,
+    advanceEdge: async (id) => { needAuth(); return ok(await sb.rpc('edge_react', { p_edge: id, p_reaction: 'aceita' })); },
+    contestEdge: async (id) => { needAuth(); return ok(await sb.rpc('edge_react', { p_edge: id, p_reaction: 'contesta' })); },
+    rejectEdge: async (id) => { needAuth(); ok(await sb.rpc('edge_react', { p_edge: id, p_reaction: 'rejeita' })); },
+    async createEdge(source, target, note, scope) {
+      needAuth();
+      const r = ok(await sb.from('graph_edges').insert({ source_node_id: source, target_node_id: target, note, creator_id: me, origin_type: 'humana', relationship_type: 'humana', status: 'proposta', base_support: 1, scope: scope === 'pessoal' ? 'pessoal' : 'publico' }).select().single());
+      return { id: r.id, source: r.source_node_id, target: r.target_node_id, relationship_type: r.relationship_type, origin_type: r.origin_type, status: r.status, note: r.note, creator_id: r.creator_id, scope: r.scope };
+    },
+    async createPost({ content_type, title, content_text, keywords, topic, visibility, file, duration }) {
+      needAuth();
+      let media_reference = null;
+      if (file) {
+        const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+        media_reference = `${session.user.id}/${crypto.randomUUID()}.${ext}`;
+        ok(await sb.storage.from('media').upload(media_reference, file, { contentType: file.type, cacheControl: '31536000' }));
+      }
+      const row = ok(await sb.from('posts').insert({ author_id: me, topic_id: topic, content_type, title, content_text, keywords, visibility, media_reference, duration: duration || null }).select().single());
+      return post({ ...row, topic: row.topic_id });
+    },
+    async saveSession(snap) { if (me) await sb.from('exploration_sessions').upsert({ profile_id: me, scope: snap.scope, current_node_id: snap.selected, context_snapshot: snap, updated_at: new Date().toISOString() }, { onConflict: 'profile_id' }); },
+    async loadSession() { if (!me) return null; const r = await sb.from('exploration_sessions').select('context_snapshot').maybeSingle(); return r.data ? r.data.context_snapshot : null; },
+  };
+}

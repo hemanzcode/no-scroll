@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>NO SCROLL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Um único mundo visual, escuro por escolha. O grafo ocupa a tela inteira;
+   a interface flutua nas bordas e nunca cobre o centro. */
+:root{
+  color-scheme:dark;
+  --void:#04060c; --deep:rgba(9,13,24,.86); --ink:#e9edf7; --mute:#8e98b3;
+  --line:rgba(160,180,230,.17); --signal:#ffc477;
+  --t-texto:#c9d4ff; --t-imagem:#5fd4c4; --t-video:#ff7d6b; --t-audio:#b79cff;
+  --display:"Unbounded","Instrument Sans",system-ui,sans-serif;
+  --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--void);color:var(--ink);font:400 15px/1.5 var(--body);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+[hidden]{display:none!important}
+#space{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.mono{font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;font-size:11.5px}
+
+/* Tela inicial */
+.home{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:22px;padding:clamp(18px,4vw,56px);pointer-events:none;
+  background:linear-gradient(to top,rgba(4,6,12,.94) 0%,rgba(4,6,12,.62) 38%,rgba(4,6,12,0) 72%);transition:opacity .5s}
+.home>*{pointer-events:auto}
+.home.out{opacity:0;pointer-events:none}.home.out>*{pointer-events:none}
+.home h1{font:700 clamp(40px,10.5vw,128px)/.9 var(--display);letter-spacing:-.03em;margin:0;text-wrap:balance}
+.home .tag{color:var(--signal);letter-spacing:.42em;font-size:clamp(11px,1.4vw,14px);margin:0 0 4px}
+.home .lede{max-width:50ch;color:#c5cce0;margin:0;font-size:clamp(14px,1.5vw,17px)}
+.doors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:1040px}
+.door{text-align:left;border:1px solid var(--line);border-radius:16px;padding:16px 18px;background:rgba(10,15,28,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;flex-direction:column;gap:4px;transition:border-color .2s,transform .2s}
+.door:hover:not(:disabled){border-color:var(--signal);transform:translateY(-2px)}
+.door:disabled{opacity:.55;cursor:default}
+.door b{font:500 15px/1.3 var(--display)}
+.door span{color:var(--mute);font-size:13.5px;line-height:1.4}
+.door i{font-style:normal;color:var(--signal);margin-top:6px}
+.sim{color:var(--mute);margin:0}
+
+/* HUD */
+.top{position:fixed;top:0;left:0;right:0;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px;pointer-events:none}
+.top>*{pointer-events:auto}
+.brand{font:700 13px/1 var(--display);letter-spacing:.02em;padding:12px 4px}
+.seg{display:flex;border:1px solid var(--line);border-radius:999px;background:var(--deep);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:3px}
+.seg button{padding:8px 14px;border-radius:999px;font-size:13.5px;font-weight:500;color:var(--mute);min-height:36px}
+.seg button[aria-selected=true]{background:rgba(255,196,119,.14);color:var(--signal)}
+.search{margin-left:auto;position:relative;width:min(280px,100%)}
+.search input{width:100%;height:42px;border-radius:999px;border:1px solid var(--line);background:var(--deep);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:0 16px;font-size:14px}
+.search input::placeholder{color:var(--mute)}
+.results{position:absolute;top:48px;left:0;right:0;list-style:none;margin:0;padding:6px;border:1px solid var(--line);border-radius:14px;background:rgba(9,13,24,.96);max-height:50vh;overflow:auto}
+.results button{display:block;width:100%;text-align:left;padding:9px 10px;border-radius:9px;font-size:14px}
+.results button:hover{background:rgba(255,255,255,.06)}
+.results small{display:block;color:var(--mute);font-size:12px}
+.results .lat{color:var(--signal)}
+.tools{position:fixed;left:16px;bottom:16px;display:flex;flex-direction:column;gap:8px}
+.tools button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--deep);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:grid;place-items:center;color:var(--ink)}
+.tools button:hover{border-color:var(--signal);color:var(--signal)}
+.tools button[aria-pressed=true]{border-color:var(--signal);color:var(--signal)}
+.tools svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#btn-mode{display:none;width:auto;border-radius:22px;padding:0 12px;font-size:12px;font-weight:500}
+.trail{position:fixed;left:76px;bottom:22px;display:flex;align-items:center;gap:6px;max-width:calc(100vw - 500px);overflow:hidden;white-space:nowrap;color:var(--mute);font-size:12.5px}
+.trail button{color:var(--mute);max-width:150px;overflow:hidden;text-overflow:ellipsis;padding:6px 2px}
+.trail button:hover{color:var(--ink)}.trail .cur{color:var(--signal)}
+.hint{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);color:var(--mute);background:rgba(4,6,12,.6);padding:8px 14px;border-radius:999px;text-align:center;transition:opacity .8s;pointer-events:none;max-width:calc(100vw - 32px);text-transform:none;letter-spacing:.02em}
+.toast{position:fixed;top:68px;left:50%;transform:translate(-50%,-8px);background:rgba(9,13,24,.96);border:1px solid var(--line);border-radius:12px;padding:10px 16px;font-size:13.5px;opacity:0;transition:.3s;pointer-events:none;max-width:calc(100vw - 32px);text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.banner{position:fixed;top:68px;left:50%;transform:translateX(-50%);background:rgba(9,13,24,.97);border:1px solid var(--signal);border-radius:14px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:min(520px,calc(100vw - 24px));font-size:13.5px;z-index:5}
+.banner p{margin:0;flex:1 1 200px}
+.banner input{flex:1 1 180px;height:38px;border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.05);padding:0 10px}
+.btn{border:1px solid var(--line);border-radius:10px;padding:9px 13px;font-size:13.5px;font-weight:500;min-height:40px;display:inline-flex;align-items:center;gap:7px}
+.btn:hover{border-color:var(--signal);color:var(--signal)}
+.btn.pri{background:var(--signal);border-color:var(--signal);color:#1b1206}.btn.pri:hover{color:#1b1206;filter:brightness(1.08)}
+.btn[aria-pressed=true]{color:var(--signal);border-color:rgba(255,196,119,.5)}
+
+/* Prévia: painel lateral no desktop, folha inferior no celular */
+.panel{position:fixed;right:16px;top:70px;bottom:16px;width:372px;background:var(--deep);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:18px;overflow:auto;overscroll-behavior:contain;transform:translateX(calc(100% + 24px));transition:transform .38s cubic-bezier(.2,.8,.2,1);padding:16px 18px 20px;display:flex;flex-direction:column;gap:12px}
+.panel.on{transform:none}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.badge{display:inline-flex;align-items:center;gap:7px;color:var(--tint)}
+.badge::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--tint);box-shadow:0 0 10px var(--tint)}
+.x{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-size:17px;line-height:1;flex:none}
+.x:hover{border-color:var(--signal);color:var(--signal)}
+.kws{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.kws li{border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:#c5cce0;text-transform:none;letter-spacing:.02em}
+.kws li:first-child{color:var(--tint);border-color:var(--tint)}
+.panel h2,.sheet h2{font:600 20px/1.25 var(--body);margin:0;text-wrap:balance}
+.by{display:flex;align-items:center;gap:9px;color:var(--mute);font-size:13.5px}
+.av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:600;font-size:13px;flex:none}
+.by b{color:var(--ink);font-weight:500}
+.mem{color:var(--signal)}
+.media{border-radius:12px;overflow:hidden;position:relative;background:rgba(255,255,255,.04)}
+.media canvas{display:block;width:100%;height:auto}
+.media .play{position:absolute;left:12px;bottom:12px;width:44px;height:44px;border-radius:50%;background:rgba(4,6,12,.74);border:1px solid rgba(255,255,255,.6);display:grid;place-items:center}
+.media .play svg{width:16px;height:16px;fill:#fff}
+.media .time{position:absolute;right:12px;bottom:14px;background:rgba(4,6,12,.74);padding:3px 9px;border-radius:999px;text-transform:none}
+.media .bar{position:absolute;left:0;bottom:0;height:3px;background:var(--signal);width:0}
+.excerpt{margin:0;color:#d5dbec;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+.cap{margin:0;color:#c5cce0;font-size:14px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.conns{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.conns li{border-top:1px solid var(--line);padding:8px 0}
+.conn{display:grid;grid-template-columns:34px 1fr;gap:2px 8px;align-items:center;text-align:left;width:100%}
+.conn svg{width:30px;height:8px}
+.conn strong{font-weight:500;font-size:14px}
+.conn small{grid-column:2;color:var(--mute);font-size:12.5px;line-height:1.35}
+.conn:hover strong{color:var(--signal)}
+.mini{display:flex;gap:6px;margin:6px 0 0 42px;flex-wrap:wrap}
+.mini button{border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;color:#c5cce0;min-height:30px}
+.mini button:hover{border-color:var(--signal);color:var(--signal)}
+.sub{color:var(--mute);margin:6px 0 0}
+
+
+.pub-btn{background:var(--deep);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:999px;min-height:42px;padding:0 16px}
+.media.real img,.media.real video{display:block;width:100%;max-height:60vh;object-fit:contain;background:#000}
+.media.real audio{display:block;width:100%;margin:14px 0}
+.pub label{display:flex;flex-direction:column;gap:6px;font-size:13.5px;color:#c5cce0}
+.pub input,.pub textarea,.pub select{border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.05);padding:10px 12px;font-size:15px;color:var(--ink);min-height:44px;width:100%}
+.pub select option{background:#0b1020;color:var(--ink)}
+.pub textarea{resize:vertical;line-height:1.5}
+.pub input[type=file]{padding:9px}
+/* Publicação completa: abre por cima, o grafo continua atrás */
+.full{position:fixed;inset:0;background:rgba(4,6,12,.66);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);display:grid;place-items:center;padding:16px;z-index:10}
+.sheet{width:min(720px,100%);max-height:92%;overflow:auto;overscroll-behavior:contain;background:rgba(9,13,24,.97);border:1px solid var(--line);border-radius:20px;padding:22px clamp(18px,4vw,34px) 28px;display:flex;flex-direction:column;gap:14px}
+.sheet h2{font-size:clamp(22px,3.4vw,30px)}
+.sheet .body{font-size:17px;line-height:1.65;color:#dfe4f2;max-width:62ch;margin:0}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--mute);margin:0;padding:0;list-style:none;text-transform:none;letter-spacing:.02em}
+
+.legend{position:fixed;left:72px;bottom:16px;width:min(330px,calc(100vw - 88px));background:rgba(9,13,24,.97);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;z-index:6;max-height:calc(100% - 32px);overflow:auto}
+.legend h3{margin:0;font:500 12px var(--display);letter-spacing:.06em}
+.legend ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px;font-size:13.5px}
+.legend li{display:grid;grid-template-columns:40px 1fr;gap:10px;align-items:center}
+.legend li svg{width:38px;height:8px}
+.legend li small{color:var(--mute);display:block;font-size:12px}
+.sw{width:22px;height:14px;border-radius:4px;border:1.5px solid var(--mute);justify-self:center}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;border-top:1px solid var(--line);padding-top:10px}
+.check input{width:18px;height:18px;accent-color:var(--signal);margin-top:2px}
+
+@media (max-width:760px),(pointer:coarse) and (max-width:900px){
+  .doors{grid-template-columns:1fr;gap:8px}
+  .door{padding:12px 14px;border-radius:14px}
+  .door i{margin-top:2px}
+  .home{gap:14px}
+  .brand{order:1}.pub-btn{order:1;min-height:38px;padding:0 12px}.search{order:2;flex:1;margin-left:0;min-width:0}.seg{order:3;width:100%}.seg button{flex:1}
+  .tools{left:auto;right:12px;top:118px;bottom:auto;flex-direction:row;gap:6px}
+  .tools button{width:40px;height:40px}
+  #btn-mode{display:grid}
+  .trail{display:none}
+  .hint{bottom:18px}
+  .panel{left:0;right:0;top:auto;bottom:0;width:auto;max-height:50%;border-radius:20px 20px 0 0;border-bottom:0;transform:translateY(105%);padding-bottom:26px}
+  .panel.on{transform:none}
+  .toast,.banner{top:168px}
+  .legend{left:12px;right:12px;top:166px;bottom:auto;width:auto;max-height:calc(100% - 180px)}
+  .full{padding:0;place-items:end center}
+  .sheet{max-height:94%;border-radius:20px 20px 0 0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="space" aria-label="Universo de publicações em 3D"></canvas>
+
+<main class="home" id="home">
+  <div>
+    <p class="mono tag">Just explore</p>
+    <h1>NO SCROLL</h1>
+  </div>
+  <p class="lede">Cada publicação é um ponto. Cada relação é um caminho. Em vez de rolar uma linha infinita, você atravessa um universo de ideias conectadas.</p>
+  <div class="doors">
+    <button class="door" id="door-me"><b>Meu Universo</b><span>Suas publicações, o que você salvou e as conexões que criou.</span><i class="mono" id="meta-me">&nbsp;</i></button>
+    <button class="door" id="door-global"><b>Universo Global</b><span>O espaço coletivo. Descubra o que fica fora dos seus assuntos habituais.</span><i class="mono" id="meta-global">&nbsp;</i></button>
+    <button class="door" id="door-cont"><b>Continuar Explorando</b><span id="cont-desc">Volta ao último ponto visitado, com a mesma câmera e o mesmo caminho.</span><i class="mono" id="meta-cont">&nbsp;</i></button>
+  </div>
+  <p class="mono sim">Protótipo da etapa 1 · dados simulados</p>
+</main>
+
+<div id="hud" hidden>
+  <header class="top">
+    <button class="brand" id="btn-home" title="Voltar à tela inicial">NO SCROLL</button>
+    <button class="btn pub-btn" id="btn-publish">Publicar</button>
+    <div class="seg" role="tablist" aria-label="Universo">
+      <button role="tab" id="tab-me" aria-selected="false">Meu Universo</button>
+      <button role="tab" id="tab-global" aria-selected="true">Universo Global</button>
+    </div>
+    <form class="search" id="search" autocomplete="off">
+      <input id="q" type="search" placeholder="Buscar assunto, autor ou ideia" aria-label="Buscar">
+      <ul class="results" id="results" hidden></ul>
+    </form>
+  </header>
+
+  <nav class="tools" aria-label="Controles de navegação">
+    <button id="btn-mode" aria-pressed="false" title="Alterna o gesto de um dedo">Mover</button>
+    <button id="btn-back" title="Voltar ao ponto anterior" aria-label="Voltar ao ponto anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button id="btn-center" title="Centralizar o universo" aria-label="Centralizar o universo"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+    <button id="btn-in" title="Aproximar" aria-label="Aproximar"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="btn-out" title="Afastar" aria-label="Afastar"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button id="btn-legend" aria-pressed="false" title="Legenda e privacidade" aria-label="Legenda e privacidade"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
+  </nav>
+
+  <div class="trail" id="trail" aria-label="Caminho de navegação"></div>
+  <p class="hint mono" id="hint"></p>
+
+  <aside class="legend" id="legend" hidden>
+    <h3>CONEXÕES</h3>
+    <ul id="legend-edges"></ul>
+    <h3>NÓS</h3>
+    <ul>
+      <li><span class="sw" style="border-color:var(--signal);border-width:3px"></span><span>Selecionado</span></li>
+      <li><span class="sw" style="border-color:rgba(255,196,119,.75)"></span><span>Relacionado ao nó atual</span></li>
+      <li><span class="sw" style="outline:1px solid var(--mute);outline-offset:2px"></span><span>Expandido<small>Borda dupla</small></span></li>
+      <li><span class="sw" style="opacity:.45"></span><span>Visitado<small>Borda apagada e ponto no canto</small></span></li>
+    </ul>
+    <label class="check"><input type="checkbox" id="keep-path" checked><span>Guardar meu caminho de navegação neste aparelho para o Continuar Explorando</span></label>
+  </aside>
+
+  <aside class="panel" id="panel" aria-live="polite"></aside>
+  <div class="banner" id="banner" hidden></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<div class="full" id="full" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

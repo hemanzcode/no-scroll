@@ -1,0 +1,380 @@
+import { api as mockApi } from '../../packages/api-client/mockApi.js';
+import { connectSupabase } from '../../packages/api-client/supabaseApi.js';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { GraphEngine } from '../../packages/graph-engine/engine.js';
+import { Space, EDGE_STYLE } from '../../packages/graph-renderer/space.js';
+import { TYPES, drawMedia, drawWave } from '../../packages/graph-renderer/cards.js';
+import { TOPICS, USERS, userOf, topicOf, hash, rng } from '../../packages/domain/data.js';
+
+let api = mockApi;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const KEY = 'noscroll.session.v1';
+
+const engine = new GraphEngine(api, { maxVisible: mobile ? 44 : 90, seedPerTopic: mobile ? 2 : 3 });
+const ui = { home: true, link: null, keepPath: true, last: null, busy: false };
+const space = new Space($('space'), engine, { mobile, handlers: { tap: onTap, double: onDouble, input: () => { hideHint(); persistSoon(); } } });
+window.__ns = { engine, space, get api() { return api; } };
+
+const STATUS = { inferida: 'Inferida por IA', proposta: 'Proposta', corroborada: 'Corroborada', confirmada: 'Confirmada', contestada: 'Contestada' };
+const STATUS_HELP = { inferida: 'Sugestão automática, ninguém avaliou ainda', proposta: 'Alguém propôs ou aceitou a sugestão', corroborada: 'Reconhecida por mais de uma pessoa', confirmada: 'Validada coletivamente', contestada: 'Alguém discordou desta relação' };
+const sample = (st) => { const s = EDGE_STYLE[st], col = '#' + s.color.toString(16).padStart(6, '0'); return `<svg viewBox="0 0 30 8" aria-hidden="true"><line x1="1" y1="4" x2="29" y2="4" stroke="${col}" stroke-opacity="${Math.min(1, s.opacity + .25)}" stroke-width="${s.width}" ${s.dash ? `stroke-dasharray="${s.dash[0] * 2.4} ${s.dash[1] * 2.4}"` : ''} stroke-linecap="round"/></svg>`; };
+$('legend-edges').innerHTML = Object.keys(STATUS).map(k => `<li>${sample(k)}<span>${STATUS[k]}<small>${STATUS_HELP[k]}</small></span></li>`).join('');
+
+/* ---------- sessão (Continuar Explorando) ---------- */
+function readStored() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+let pTimer = 0;
+function persistSoon() { clearTimeout(pTimer); pTimer = setTimeout(persist, 500); }
+function persist() {
+  if (ui.home || !engine.nodes.size) return;
+  ui.last = engine.snapshot(space.rig.state(), ui.keepPath); if (api.live) ui.last.live = SUPABASE_URL;
+  try { localStorage.setItem(KEY, JSON.stringify(ui.last)); } catch (e) {}
+  clearTimeout(rTimer); if (api.saveSession) rTimer = setTimeout(() => api.saveSession(ui.last).catch(() => {}), 2500);
+}
+let rTimer = 0;
+async function refreshHome() {
+  const s = await api.stats();
+  $('meta-me').textContent = `${s.personal} publicações`;
+  $('meta-global').textContent = `${s.global} publicações · ${s.topics} constelações`;
+  const l = ui.last;
+  $('door-cont').disabled = !l;
+  $('meta-cont').textContent = l ? `${l.scope === 'pessoal' ? 'Meu Universo' : 'Universo Global'} · ${l.nodes.length} nós` : 'Nenhuma exploração ainda';
+  $('cont-desc').textContent = l && l.title ? `Última parada: ${l.title}.` : 'Volta ao último ponto visitado, com a mesma câmera e o mesmo caminho.';
+}
+
+/* ---------- entrada e troca de universo ---------- */
+function showHud(scope) {
+  ui.home = false; $('home').classList.add('out'); $('hud').hidden = false; space.rig.auto = 0;
+  $('tab-me').setAttribute('aria-selected', scope === 'pessoal'); $('tab-global').setAttribute('aria-selected', scope === 'global');
+  showHint();
+}
+async function enter(scope) {
+  if (ui.busy) return; ui.busy = true;
+  stopPlayer(); closeFull(); cancelLink();
+  if (!ui.home) persist();
+  showHud(scope);
+  const mem = engine.memory[scope];
+  if (engine.scope === scope && engine.nodes.size && !mem) { space.overview(); }
+  else if (mem) { await engine.restore(mem); space.rig.flyTo(vec(mem.camera.t), mem.camera.r, 900, { theta: mem.camera.theta, phi: mem.camera.phi }); }
+  else { await engine.load(scope); space.overview(1200); }
+  renderAll(); ui.busy = false; persistSoon();
+  if (!engine.nodes.size) toast('Seu universo ainda está vazio. Salve publicações do Universo Global ou publique a primeira.');
+}
+async function resume() {
+  const l = ui.last; if (!l || ui.busy) return; ui.busy = true;
+  showHud(l.scope);
+  await engine.restore(l);
+  space.rig.flyTo(vec(l.camera.t), l.camera.r, 1000, { theta: l.camera.theta, phi: l.camera.phi });
+  renderAll(); ui.busy = false;
+  toast('Você voltou ao ponto em que parou.');
+}
+function vec(a) { return space.rig.t.clone().fromArray(a); }
+function goHome() {
+  persist(); stopPlayer(); closeFull(); cancelLink();
+  ui.home = true; $('home').classList.remove('out'); $('hud').hidden = true; $('panel').classList.remove('on'); space.setOffset(0, 0);
+  space.rig.auto = calm ? 0 : 0.0011; refreshHome();
+}
+
+/* ---------- seleção, expansão ---------- */
+function onTap(id) {
+  if (ui.home) return;
+  $('results').hidden = true;
+  if (ui.link) { if (id && id !== ui.link.from) askLinkNote(id); return; }
+  if (id) select(id); else if (engine.session.selected) deselect();
+}
+function onDouble(id) { if (ui.home || ui.link || !id) return; select(id); expand(id); }
+function select(id, opts) {
+  if (!engine.nodes.has(id)) return;
+  stopPlayer(); engine.select(id, opts); space.focus(id); renderAll(); persistSoon();
+}
+function deselect() { stopPlayer(); engine.select(null); renderAll(); persistSoon(); }
+async function expand(id) {
+  const res = await engine.expand(id);
+  const rec = res.added.filter(n => n.recovered).length;
+  if (!res.added.length) toast('Todas as conexões desta publicação já estão no espaço.');
+  else toast(`${res.added.length} ${res.added.length === 1 ? 'publicação apareceu' : 'publicações apareceram'}${rec ? ` · ${rec} recuperada${rec > 1 ? 's' : ''} da memória latente` : ''}${res.dropped.length ? ' · regiões antigas foram recolhidas' : ''}`);
+  if (engine.session.selected === id) { engine.nodes.get(id).more = res.remaining; }
+  renderAll(); persistSoon();
+}
+
+/* ---------- reprodução simulada ---------- */
+let player = null;
+function secs(d) { const [m, s] = d.split(':').map(Number); return m * 60 + s; }
+function fmt(t) { return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0'); }
+function stopPlayer() {
+  document.querySelectorAll('video,audio').forEach(m => { try { m.pause(); } catch (e) {} });
+  if (!player) return;
+  cancelAnimationFrame(player.raf); clearInterval(player.iv);
+  try { player.ac && player.ac.close(); } catch (e) {}
+  player = null;
+}
+function startAudio(post) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return {};
+    const ac = new AC(), out = ac.createGain(); out.gain.value = 0.16; out.connect(ac.destination);
+    const r = rng(hash(post.id + 'a')), scale = [0, 3, 5, 7, 10, 12, 15], base = 110 * Math.pow(2, Math.floor(r() * 12) / 12);
+    const note = () => {
+      const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+      o.type = r() < .5 ? 'sine' : 'triangle'; o.frequency.value = base * Math.pow(2, scale[Math.floor(r() * scale.length)] / 12) * (r() < .3 ? 2 : 1);
+      f.type = 'lowpass'; f.frequency.value = 900 + r() * 1400;
+      const t = ac.currentTime; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.8, t + .25); g.gain.exponentialRampToValueAtTime(.001, t + 2.6);
+      o.connect(f); f.connect(g); g.connect(out); o.start(t); o.stop(t + 2.7);
+    };
+    note(); return { ac, iv: setInterval(note, 620) };
+  } catch (e) { return {}; }
+}
+function mediaBlock(post, big) {
+  const T = TYPES[post.content_type], wrap = document.createElement('div');
+  if (post.content_type === 'texto') return null;
+  wrap.className = 'media';
+  if (post.media_url) { // mídia real enviada pelo autor
+    const tag = post.content_type === 'imagem' ? 'img' : post.content_type, m = document.createElement(tag);
+    m.src = post.media_url; if (tag === 'img') m.alt = post.title; else { m.controls = true; m.preload = 'metadata'; m.playsInline = true; }
+    wrap.classList.add('real'); wrap.append(m); return wrap;
+  }
+  const cv = document.createElement('canvas'), c = cv.getContext('2d');
+  const isAudio = post.content_type === 'audio';
+  cv.width = 720; cv.height = isAudio ? 220 : 450; wrap.append(cv);
+  const paint = (t, prog) => {
+    if (isAudio) { c.clearRect(0, 0, 720, 220); c.fillStyle = 'rgba(183,156,255,.07)'; c.fillRect(0, 0, 720, 220); drawWave(c, 76, 30, 620, 160, post, T.tint, prog, 72); }
+    else drawMedia(c, 720, 450, post, t);
+  };
+  paint(0, isAudio ? 0 : -1);
+  if (post.content_type === 'imagem') return wrap;
+  const total = secs(post.duration);
+  wrap.insertAdjacentHTML('beforeend', `<button class="play" aria-label="Reproduzir"><svg viewBox="0 0 16 16"><path d="M3 1.5l11 6.5-11 6.5z"/></svg></button><span class="time mono">0:00 / ${post.duration}</span><i class="bar"></i>`);
+  const btn = wrap.querySelector('.play'), time = wrap.querySelector('.time'), bar = wrap.querySelector('.bar');
+  const icon = (on) => btn.innerHTML = on ? '<svg viewBox="0 0 16 16"><path d="M3 2h3.5v12H3zM9.5 2H13v12H9.5z"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M3 1.5l11 6.5-11 6.5z"/></svg>';
+  let elapsed = 0;
+  btn.onclick = () => {
+    if (player && player.el === wrap) { elapsed = player.elapsed; stopPlayer(); icon(false); btn.setAttribute('aria-label', 'Reproduzir'); return; }
+    stopPlayer(); icon(true); btn.setAttribute('aria-label', 'Pausar');
+    if (elapsed >= total) elapsed = 0;
+    const p = player = { el: wrap, t0: performance.now() - elapsed * 1000, elapsed, ...(isAudio ? startAudio(post) : {}) };
+    const loop = () => {
+      if (player !== p) return;
+      p.elapsed = (performance.now() - p.t0) / 1000;
+      if (p.elapsed >= total || !wrap.isConnected) { elapsed = wrap.isConnected ? total : 0; stopPlayer(); icon(false); return; }
+      paint(p.elapsed, p.elapsed / total); time.textContent = `${fmt(p.elapsed)} / ${post.duration}`; bar.style.width = (p.elapsed / total * 100) + '%';
+      p.raf = requestAnimationFrame(loop);
+    };
+    loop();
+  };
+  return wrap;
+}
+
+/* ---------- prévia ---------- */
+function header(post, close) {
+  const T = TYPES[post.content_type], u = userOf(post), n = engine.nodes.get(post.id);
+  const mem = n && n.recovered ? `Recuperada da memória latente` : post.memory_state === 'ADORMECENDO' ? 'Adormecendo' : '';
+  return `<div class="phead"><span class="badge mono" style="--tint:${T.tint}">${T.label}${post.duration ? ' · ' + post.duration : ''}</span><button class="x" data-act="${close}" aria-label="Fechar">×</button></div>
+    <ul class="kws mono" style="--tint:${T.tint}">${post.keywords.map(k => `<li>${esc(k)}</li>`).join('')}</ul>
+    <h2>${esc(post.title)}</h2>
+    <div class="by"><span class="av" style="background:hsl(${u.hue} 45% 32%)">${esc(u.display_name[0])}</span><span><b>${esc(u.display_name)}</b> @${esc(u.username)} · ${post.date}${mem ? ` · <span class="mem">${mem}</span>` : ''}</span></div>`;
+}
+function renderPanel() {
+  const el = $('panel'), id = engine.session.selected, n = id && engine.nodes.get(id);
+  if (!n) { el.classList.remove('on'); space.setOffset(0, 0); return; }
+  const post = n.post, conns = engine.neighbors(id), saved = api.isSaved(id), mine = post.author_id === api.me;
+  el.innerHTML = header(post, 'close') + `<div id="p-media"></div>` +
+    (post.content_type === 'texto' ? `<p class="excerpt">${esc(post.content_text)}</p>` : `<p class="cap">${esc(post.content_text)}</p>`) +
+    `<div class="acts">
+      <button class="btn pri" data-act="expand">Expandir conexões</button>
+      <button class="btn" data-act="open">Abrir completo</button>
+      ${mine ? '' : `<button class="btn" data-act="save" aria-pressed="${saved}">${saved ? 'Salvo' : 'Salvar'}</button>`}
+      <button class="btn" data-act="link">Criar conexão</button>
+    </div>
+    <p class="mono sub">${conns.length} ${conns.length === 1 ? 'conexão visível' : 'conexões visíveis'}${n.more ? ` · mais ${n.more} por expandir` : ''}</p>
+    <ul class="conns">${conns.map(({ edge: e, other }) => {
+      const who = e.origin_type === 'ia' ? 'IA' : e.origin_type === 'coletiva' ? 'coletiva' : e.creator_id === api.me ? 'você' : '@' + (USERS[e.creator_id] || { username: 'alguém' }).username;
+      const btns = [];
+      if (e.status === 'inferida' || e.status === 'proposta' || e.status === 'contestada') btns.push(`<button data-edge="${e.id}" data-do="ok">${e.status === 'inferida' ? 'Aceitar' : 'Corroborar'}</button>`);
+      if (e.status !== 'contestada') btns.push(`<button data-edge="${e.id}" data-do="contest">Contestar</button>`);
+      if (e.status === 'inferida' || e.status === 'proposta') btns.push(`<button data-edge="${e.id}" data-do="reject">Rejeitar</button>`);
+      return `<li><button class="conn" data-go="${other.id}">${sample(e.status)}<strong>${esc(other.post.title)}</strong><small>${esc(e.note)} · ${STATUS[e.status]} · ${esc(who)}${e.scope === 'pessoal' ? ' · só você vê' : ''}</small></button><div class="mini">${btns.join('')}</div></li>`;
+    }).join('')}</ul>`;
+  const m = mediaBlock(post); if (m) el.querySelector('#p-media').replaceWith(m); else el.querySelector('#p-media').remove();
+  el.scrollTop = 0; el.classList.add('on');
+  requestAnimationFrame(() => { const b = el.getBoundingClientRect(); mobile || innerWidth < 760 ? space.setOffset(0, b.height / 2 - 82) : space.setOffset((b.width + 16) / 2, 0); });
+}
+$('panel').addEventListener('click', async (ev) => {
+  const t = ev.target.closest('button'); if (!t) return;
+  try {
+  const id = engine.session.selected;
+  if (t.dataset.go) return select(t.dataset.go);
+  if (t.dataset.edge) {
+    const e = t.dataset.edge, d = t.dataset.do;
+    if (d === 'ok') { const r = await engine.advanceEdge(e); toast(`Seu apoio foi registrado. Estado atual: ${STATUS[r.status].toLowerCase()}. Só a validação de várias pessoas confirma uma conexão.`); }
+    else if (d === 'contest') { const r = await engine.contestEdge(e); toast(r && r.status === 'contestada' ? 'Conexão contestada.' : 'Sua contestação foi registrada.'); }
+    else { await engine.rejectEdge(e); toast('Conexão rejeitada. Ela não aparece mais para você.'); }
+    return renderAll();
+  }
+  const a = t.dataset.act;
+  if (a === 'close') deselect();
+  else if (a === 'expand') expand(id);
+  else if (a === 'open') openFull(id);
+  else if (a === 'save') { const on = await api.toggleSaved(id); toast(on ? 'Salvo no Meu Universo.' : 'Removido dos salvos.'); renderPanel(); refreshHome(); }
+  else if (a === 'link') startLink(id);
+  } catch (err) { toast(err.message || 'Não foi possível concluir. Tente de novo.'); }
+});
+
+/* ---------- publicação completa ---------- */
+function openFull(id) {
+  const n = engine.nodes.get(id); if (!n) return; stopPlayer();
+  const post = n.post, el = $('full');
+  el.innerHTML = `<article class="sheet" role="dialog" aria-modal="true" aria-label="${esc(post.title)}">${header(post, 'closefull')}<div id="f-media"></div>
+    <p class="body">${esc(post.content_text)}</p>
+    <ul class="meta mono"><li>Assunto: ${esc(topicOf(post).name)}</li><li>Visibilidade: ${post.visibility === 'publica' ? 'pública' : 'privada'}</li><li>Memória: ${n.recovered ? 'recuperada' : post.memory_state.toLowerCase()}</li>${post.content_type !== 'texto' && !post.media_url ? '<li>Mídia simulada</li>' : ''}</ul>
+    <div class="acts"><button class="btn pri" data-act="closefull">Voltar ao universo</button></div></article>`;
+  const m = mediaBlock(post, true); if (m) el.querySelector('#f-media').replaceWith(m); else el.querySelector('#f-media').remove();
+  el.hidden = false; space.rig.enabled = false; el.querySelector('.x').focus();
+}
+function closeFull() { if ($('full').hidden) return; stopPlayer(); $('full').hidden = true; $('full').innerHTML = ''; space.rig.enabled = true; }
+$('full').addEventListener('click', (ev) => { if ((ev.target === $('full') && !$('pub-form')) || ev.target.closest('[data-act=closefull]')) closeFull(); });
+
+/* ---------- criar conexão ---------- */
+function startLink(from) {
+  ui.link = { from }; const b = $('banner');
+  b.innerHTML = `<p>Toque na publicação que você quer conectar a <b>${esc(engine.nodes.get(from).post.title)}</b>.</p><button class="btn" data-x>Cancelar</button>`;
+  b.hidden = false; b.querySelector('[data-x]').onclick = cancelLink;
+  if (innerWidth < 760) { $('panel').classList.remove('on'); space.setOffset(0, 0); }
+}
+function askLinkNote(to) {
+  const b = $('banner'), from = ui.link.from;
+  b.innerHTML = `<form id="link-form" style="display:contents"><p>Por que <b>${esc(engine.nodes.get(to).post.title)}</b> se conecta?</p><input id="link-note" maxlength="90" placeholder="Ex.: esta música me lembra este filme" aria-label="Motivo da conexão"><button class="btn pri">Conectar</button><button type="button" class="btn" data-x>Cancelar</button></form>`;
+  b.querySelector('[data-x]').onclick = cancelLink;
+  b.querySelector('form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try { await engine.createEdge(from, to, $('link-note').value.trim() || 'Conexão pessoal'); cancelLink(); toast('Conexão criada como proposta.'); select(from, { pushTrail: false }); }
+    catch (err) { toast(err.message || 'Não foi possível criar a conexão.'); }
+  };
+  $('link-note').focus();
+}
+function cancelLink() { if (!ui.link) return; ui.link = null; $('banner').hidden = true; renderPanel(); }
+
+/* ---------- publicar ---------- */
+const ACCEPT = { imagem: 'image/jpeg,image/png,image/webp,image/gif', video: 'video/mp4,video/webm', audio: 'audio/mpeg,audio/mp4,audio/ogg,audio/wav,audio/webm' };
+function mediaDuration(file, kind) {
+  return new Promise((res) => {
+    const m = document.createElement(kind === 'video' ? 'video' : 'audio'), url = URL.createObjectURL(file);
+    const done = (v) => { URL.revokeObjectURL(url); res(v); };
+    m.preload = 'metadata'; m.onloadedmetadata = () => done(isFinite(m.duration) ? fmt(m.duration) : null); m.onerror = () => done(null);
+    setTimeout(() => done(null), 4000); m.src = url;
+  });
+}
+function openPublish() {
+  if (!api.canWrite) return toast('Publicar fica disponível na versão conectada ao banco. Aqui os dados são simulados.');
+  stopPlayer(); const el = $('full');
+  el.innerHTML = `<form class="sheet pub" id="pub-form" role="dialog" aria-modal="true" aria-label="Nova publicação">
+    <div class="phead"><span class="badge mono" style="--tint:var(--signal)">NOVA PUBLICAÇÃO</span><button type="button" class="x" data-act="closefull" aria-label="Fechar">×</button></div>
+    <label>Formato<select id="pub-type"><option value="texto">Texto</option><option value="imagem">Imagem</option><option value="video">Vídeo</option><option value="audio">Áudio</option></select></label>
+    <label id="pub-file-row" hidden>Arquivo (até 10 MB)<input type="file" id="pub-file"></label>
+    <label>Título<input id="pub-title" maxlength="140" required placeholder="Uma linha que diga do que se trata"></label>
+    <label><span id="pub-text-label">Texto</span><textarea id="pub-text" rows="5" maxlength="5000" placeholder="Escreva sua ideia"></textarea></label>
+    <label>Assunto<select id="pub-topic">${Object.entries(TOPICS).map(([id, t]) => `<option value="${esc(id)}">${esc(t.name)}</option>`).join('')}</select></label>
+    <label>Palavras-chave (até 5, separadas por vírgula)<input id="pub-kws" maxlength="120" placeholder="Ex.: sintetizadores, ruído, composição"></label>
+    <label>Quem pode ver<select id="pub-vis"><option value="publica">Todos (Universo Global)</option><option value="privada">Só eu (Meu Universo)</option></select></label>
+    <p class="mono sub" style="text-transform:none">Você não precisa criar conexões agora. Dá para conectar depois, pelo painel da publicação.</p>
+    <div class="acts"><button class="btn pri" id="pub-go">Publicar</button><button type="button" class="btn" data-act="closefull">Cancelar</button></div></form>`;
+  el.hidden = false; space.rig.enabled = false;
+  const type = $('pub-type');
+  type.onchange = () => { const t = type.value; $('pub-file-row').hidden = t === 'texto'; $('pub-file').accept = ACCEPT[t] || ''; $('pub-file').value = ''; $('pub-text-label').textContent = t === 'texto' ? 'Texto' : 'Legenda'; };
+  $('pub-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const t = type.value, file = $('pub-file').files[0], title = $('pub-title').value.trim(), text = $('pub-text').value.trim();
+    if (t !== 'texto' && !file) return toast('Escolha o arquivo da publicação.');
+    if (t === 'texto' && !text) return toast('Escreva o texto da publicação.');
+    if (file && file.size > 10 * 1024 * 1024) return toast('O arquivo passa de 10 MB. Escolha um menor.');
+    let kws = $('pub-kws').value.split(',').map(k => k.trim()).filter(Boolean).slice(0, 5);
+    if (!kws.length) kws = [TOPICS[$('pub-topic').value].name];
+    const go = $('pub-go'); go.disabled = true; go.textContent = 'Publicando…';
+    try {
+      const duration = file && t !== 'imagem' ? await mediaDuration(file, t) : null;
+      const post = await api.createPost({ content_type: t, title, content_text: text, keywords: kws, topic: $('pub-topic').value, visibility: $('pub-vis').value, file, duration });
+      closeFull();
+      if (post.visibility !== 'publica' && engine.scope !== 'pessoal') { toast('Publicada. Ela está no Meu Universo, visível só para você.'); refreshHome(); return; }
+      engine.insert(post); select(post.id); toast('Publicada. Use Criar conexão para ligá-la a outras ideias.'); refreshHome();
+    } catch (err) { go.disabled = false; go.textContent = 'Publicar'; toast(err.message || 'Não foi possível publicar.'); }
+  };
+  $('pub-title').focus();
+}
+$('btn-publish').onclick = openPublish;
+
+/* ---------- caminho, busca, avisos ---------- */
+function renderTrail() {
+  const s = engine.session, ids = s.trail.filter(i => engine.nodes.has(i)).slice(-3);
+  $('trail').innerHTML = ids.map(i => `<button data-go="${i}">${esc(engine.nodes.get(i).post.title)}</button><span>›</span>`).join('') + (s.selected && engine.nodes.get(s.selected) ? `<span class="cur">${esc(engine.nodes.get(s.selected).post.title)}</span>` : '');
+}
+$('trail').addEventListener('click', (ev) => { const b = ev.target.closest('[data-go]'); if (b) select(b.dataset.go, { pushTrail: false }); });
+function renderAll() { renderPanel(); renderTrail(); }
+
+$('search').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const hits = await api.search($('q').value), box = $('results');
+  box.innerHTML = hits.length ? hits.map(p => `<li><button data-id="${p.id}">${esc(p.title)}<small>${esc(topicOf(p).name)} · @${esc(userOf(p).username)}${p.memory_state !== 'ATIVA' && !engine.nodes.has(p.id) ? ` · <span class="lat">memória latente, ${p.year}</span>` : ''}</small></button></li>`).join('') : '<li><button disabled>Nada encontrado. Tente outro assunto.</button></li>';
+  box.hidden = false;
+});
+$('results').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-id]'); if (!b) return;
+  $('results').hidden = true; $('q').blur();
+  const n = await engine.reveal(b.dataset.id);
+  if (n) { select(n.id); if (n.recovered) toast('Publicação recuperada da memória latente.'); }
+});
+$('q').addEventListener('input', () => { if (!$('q').value) $('results').hidden = true; });
+
+let tTimer = 0;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tTimer); tTimer = setTimeout(() => t.classList.remove('on'), 3600); }
+let hTimer = 0;
+function showHint() {
+  const h = $('hint'); h.style.opacity = 1;
+  h.textContent = mobile ? 'Um dedo move · pinça dá zoom · dois dedos giram · toque seleciona · dois toques expandem' : 'Arraste para girar · roda do mouse para zoom · botão direito para mover · clique seleciona · duplo clique expande';
+  clearTimeout(hTimer); hTimer = setTimeout(hideHint, 9000);
+}
+function hideHint() { $('hint').style.opacity = 0; }
+
+/* ---------- controles ---------- */
+$('door-me').onclick = () => enter('pessoal');
+$('door-global').onclick = () => enter('global');
+$('door-cont').onclick = resume;
+$('tab-me').onclick = () => engine.scope !== 'pessoal' && enter('pessoal');
+$('tab-global').onclick = () => engine.scope !== 'global' && enter('global');
+$('btn-home').onclick = goHome;
+$('btn-back').onclick = () => { const id = engine.back(); if (id) { stopPlayer(); space.focus(id); renderAll(); persistSoon(); } else toast('Você está no início do caminho.'); };
+$('btn-center').onclick = () => space.overview();
+$('btn-in').onclick = () => space.rig.zoom(0.62);
+$('btn-out').onclick = () => space.rig.zoom(1.6);
+$('btn-mode').onclick = () => { const r = space.rig, rot = r.touchMode !== 'rotate'; r.touchMode = rot ? 'rotate' : 'pan'; $('btn-mode').textContent = rot ? 'Girar' : 'Mover'; $('btn-mode').setAttribute('aria-pressed', rot); toast(rot ? 'Um dedo agora gira a perspectiva.' : 'Um dedo agora move pelo espaço.'); };
+$('btn-legend').onclick = () => { const l = $('legend'); l.hidden = !l.hidden; $('btn-legend').setAttribute('aria-pressed', !l.hidden); };
+$('keep-path').onchange = (e) => { ui.keepPath = e.target.checked; persist(); toast(ui.keepPath ? 'Seu caminho volta a ser guardado.' : 'Seu caminho não será guardado.'); };
+addEventListener('keydown', (e) => {
+  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { if (e.key === 'Escape') { e.target.blur(); if ($('pub-form')) closeFull(); } return; }
+  const r = space.rig;
+  if (e.key === 'Escape') { if (!$('full').hidden) closeFull(); else if (ui.link) cancelLink(); else if (!$('legend').hidden) $('btn-legend').click(); else if (engine.session.selected) deselect(); }
+  else if (ui.home || !$('full').hidden) return;
+  else if (e.key === 'ArrowLeft') r.vT += 0.03; else if (e.key === 'ArrowRight') r.vT -= 0.03;
+  else if (e.key === 'ArrowUp') r.vP += 0.02; else if (e.key === 'ArrowDown') r.vP -= 0.02;
+  else if (e.key === '+' || e.key === '=') r.zoom(0.7); else if (e.key === '-') r.zoom(1.45);
+});
+addEventListener('pagehide', persist);
+
+/* ---------- início ---------- */
+(async function boot() {
+  try { api = await connectSupabase(SUPABASE_URL, SUPABASE_KEY); engine.api = api; }
+  catch (err) { console.info('Modo demonstração:', err.message); document.querySelector('.sim').textContent = 'Modo demonstração · dados simulados'; }
+  if (api.live) document.querySelector('.sim').textContent = api.canWrite ? 'Conectado · suas ações ficam salvas' : 'Conectado · somente leitura';
+  ui.last = readStored();
+  if (api.live) { const mine = ui.last && ui.last.live === SUPABASE_URL ? ui.last : null; ui.last = mine || await api.loadSession().catch(() => null); }
+  else if (ui.last && ui.last.live) ui.last = null;
+  refreshHome();
+  const fonts = ['600 17px "IBM Plex Mono"', '400 13px "IBM Plex Mono"', '600 18px "Instrument Sans"', '400 14px "Instrument Sans"', '500 54px "Unbounded"'];
+  const ready = document.fonts && document.fonts.load ? Promise.all(fonts.map(f => document.fonts.load(f).catch(() => 0))) : Promise.resolve();
+  await Promise.race([ready, new Promise(r => setTimeout(r, 1800))]);
+  ready.then(() => space.redrawAll());
+  await engine.load('global');
+  space.rig.r = 300; space.overview(calm ? 0 : 2200, mobile ? 0.6 : 0.5); space.rig.auto = calm ? 0 : 0.0011;
+  const loop = (now) => { space.frame(now); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+})();
