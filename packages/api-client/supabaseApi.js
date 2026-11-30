@@ -82,6 +82,14 @@ export async function connectSupabase(url, key) {
       const row = ok(await sb.from('posts').insert({ author_id: me, topic_id: topic, content_type, title, content_text, keywords, visibility, media_reference, duration: duration || null }).select().single());
       return post({ ...row, topic: row.topic_id });
     },
+    myProfile: async () => { needAuth(); const p = ok(await sb.rpc('my_profile')); if (p) USERS[p.id] = { username: p.username, display_name: 'Você', hue: p.hue }; return p; },
+    async updateProfile(fields) {
+      needAuth(); const p = ok(await sb.rpc('update_my_profile', { p: fields }));
+      if (p) USERS[p.id] = { username: p.username, display_name: 'Você', hue: p.hue }; return p;
+    },
+    publicProfile: async (id) => ok(await sb.rpc('public_profile', { p_id: id })),
+    cityPeople: async (limit = 60) => ok(await sb.from('profiles').select('id,username,display_name,hue,avatar').order('created_at', { ascending: false }).limit(limit)).map(p => p),
+    channel: (name, opts) => sb.channel(name, opts),
     async saveSession(snap) { if (me) await sb.from('exploration_sessions').upsert({ profile_id: me, scope: snap.scope, current_node_id: snap.selected, context_snapshot: snap, updated_at: new Date().toISOString() }, { onConflict: 'profile_id' }); },
     async loadSession() { if (!me) return null; const r = await sb.from('exploration_sessions').select('context_snapshot').maybeSingle(); return r.data ? r.data.context_snapshot : null; },
   };

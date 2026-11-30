@@ -1,6 +1,8 @@
 import { api as mockApi } from '../../packages/api-client/mockApi.js';
 import { connectSupabase } from '../../packages/api-client/supabaseApi.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { ProfileScreen } from './profile.js';
+import { City } from './city.js';
 import { GraphEngine } from '../../packages/graph-engine/engine.js';
 import { Space, EDGE_STYLE } from '../../packages/graph-renderer/space.js';
 import { TYPES, drawMedia, drawWave, live } from '../../packages/graph-renderer/cards.js';
@@ -330,6 +332,25 @@ function openPublish() {
 }
 $('btn-publish').onclick = openPublish;
 
+/* ---------- perfil e cidade ---------- */
+function openScreen(kind) {
+  if (ui.screen) return;
+  stopPlayer(); closeFull(); cancelLink(); persist();
+  const from = ui.home ? 'home' : 'hud';
+  $('home').hidden = true; $('hud').hidden = true; $('space').style.visibility = 'hidden';
+  const back = () => { ui.screen = null; $('space').style.visibility = ''; if (from === 'home') { $('home').hidden = false; } else $('hud').hidden = false; refreshHome(); };
+  if (kind === 'profile') {
+    ui.screen = new ProfileScreen({ api, toast, onClose: back, onSaved: () => { space.redrawAll(); refreshHome(); } });
+  } else {
+    ui.screen = new City({ api, me: api.me, toast, mobile, onClose: back, onEditAvatar: () => setTimeout(() => openScreen('profile'), 0) });
+  }
+  ui.screen.open();
+}
+$('btn-profile').onclick = () => openScreen('profile');
+$('btn-city').onclick = () => openScreen('city');
+$('door-city').onclick = () => openScreen('city');
+$('door-profile').onclick = () => openScreen('profile');
+
 /* ---------- caminho, busca, avisos ---------- */
 function renderTrail() {
   const s = engine.session, ids = s.trail.filter(i => engine.nodes.has(i)).slice(-3);
@@ -385,6 +406,7 @@ try { if (localStorage.getItem(SPIN_KEY) === '1' && !calm) setSpin(true, true); 
 $('btn-legend').onclick = () => { const l = $('legend'); l.hidden = !l.hidden; $('btn-legend').setAttribute('aria-pressed', !l.hidden); };
 $('keep-path').onchange = (e) => { ui.keepPath = e.target.checked; persist(); toast(ui.keepPath ? 'Seu caminho volta a ser guardado.' : 'Seu caminho não será guardado.'); };
 addEventListener('keydown', (e) => {
+  if (ui.screen) return;
   if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { if (e.key === 'Escape') { e.target.blur(); if ($('pub-form')) closeFull(); } return; }
   const r = space.rig;
   if (e.key === 'Escape') { if (!$('full').hidden) closeFull(); else if (ui.link) cancelLink(); else if (!$('legend').hidden) $('btn-legend').click(); else if (engine.session.selected) deselect(); }
@@ -411,6 +433,6 @@ addEventListener('pagehide', persist);
   ready.then(() => space.redrawAll());
   await engine.load('global');
   space.rig.r = 300; space.overview(calm ? 0 : 2200, mobile ? 0.6 : 0.5); space.rig.auto = calm ? 0 : 0.0011;
-  const loop = (now) => { space.frame(now); requestAnimationFrame(loop); };
+  const loop = (now) => { if (!ui.screen) space.frame(now); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
 })();

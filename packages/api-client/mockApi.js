@@ -70,6 +70,17 @@ export const api = {
     return wait(hits);
   },
 
+  myProfile() {
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem('noscroll.mock.profile') || '{}'); } catch (e) {}
+    return wait({ id: ME, username: 'voce', display_name: 'Você', bio: '', pronouns: '', location: '', website: '', gender_identity: [], show_gender: false, avatar: {}, created_at: '2026-11-30T12:00:00Z', stats: { posts: POSTS.filter(p => p.author_id === ME).length, saved: saved.length || SAVED.length, edges: 4 }, ...saved });
+  },
+  async updateProfile(f) {
+    if (f.username && !/^[a-z0-9._]{3,24}$/.test(f.username)) throw new Error('O @ precisa ter de 3 a 24 caracteres: letras minúsculas, números, ponto ou sublinhado.');
+    try { localStorage.setItem('noscroll.mock.profile', JSON.stringify(f)); } catch (e) {}
+    return api.myProfile();
+  },
+  publicProfile(id) { const u = USERS[id] || USERS.voce; return wait({ id, username: u.username, display_name: u.display_name, bio: 'Perfil de demonstração', pronouns: '', gender_identity: [], posts: POSTS.filter(p => p.author_id === id).length, avatar: {} }); },
+  cityPeople() { let mine = {}; try { mine = JSON.parse(localStorage.getItem('noscroll.mock.profile') || '{}').avatar || {}; } catch (e) {} return wait(Object.entries(USERS).map(([id, u]) => ({ id, username: u.username, display_name: u.display_name, avatar: id === ME ? mine : {} }))); },
   createPost() { throw new Error('Publicar fica disponível na versão conectada ao banco.'); },
   advanceEdge(id) {
     const e = edges.find(x => x.id === id); if (!e) return null;

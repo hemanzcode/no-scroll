@@ -1,0 +1,142 @@
+// Tela de perfil: dados da conta à esquerda/abaixo, avatar 3D ao lado, editor em abas.
+import { AvatarStage } from '../../packages/avatar/stage.js';
+import { normalize, randomAvatar, hasAvatar, DEFAULT, PRESETS, OPTIONS, SKIN, HAIR_COLORS, CLOTH_COLORS, EYE_COLORS } from '../../packages/avatar/avatar.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const GENDERS = [['feminino', 'Feminino'], ['masculino', 'Masculino'], ['fluido', 'Fluido'], ['trans', 'Trans'], ['nao_binario', 'Não binário']];
+const PRONOUNS = ['ela/dela', 'ele/dele', 'elu/delu', 'qualquer pronome'];
+const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+const chips = (key, list, value) => `<div class="chips" role="group" data-key="${key}">${list.map(([v, l]) => `<button type="button" class="chip" data-v="${v}" aria-pressed="${v === value}">${l}</button>`).join('')}</div>`;
+const swatches = (key, list, value, custom = true) => `<div class="swatches" data-key="${key}">${list.map((c, i) => { const v = key === 'skin' ? i : c; return `<button type="button" class="sw" data-v="${v}" style="--c:${c}" aria-pressed="${v === value}" aria-label="Cor ${i + 1}"></button>`; }).join('')}${custom ? `<label class="sw custom" title="Outra cor"><input type="color" data-key="${key}" value="${typeof value === 'string' && value ? value : '#888888'}"><span>+</span></label>` : ''}</div>`;
+const slider = (key, label, value, lo, hi) => `<label class="slider"><span>${label}<small>${lo}</small><small>${hi}</small></span><input type="range" min="0" max="100" step="1" data-key="${key}" value="${Math.round(value * 100)}"></label>`;
+
+export class ProfileScreen {
+  constructor({ api, toast, onClose, onSaved }) { this.api = api; this.toast = toast; this.onClose = onClose; this.onSaved = onSaved; }
+
+  async open() {
+    const el = this.el = document.createElement('section'); el.className = 'screen profile'; el.setAttribute('aria-label', 'Perfil');
+    el.innerHTML = `<header class="scr-top"><button class="btn" data-act="back">← Voltar ao universo</button><h2>Seu perfil</h2><button class="btn pri" data-act="save" disabled>Salvar</button></header>
+      <div class="prof-grid"><div class="stage-wrap"><canvas aria-label="Seu avatar em 3D. Arraste para girar."></canvas>
+        <div class="stage-tools"><button class="btn" data-act="focus" aria-pressed="false">Ver rosto</button><button class="btn" data-act="random">Aleatório</button></div>
+        <div class="nameplate"><b id="pf-name"></b><span id="pf-user"></span></div></div>
+        <div class="editor"><nav class="tabs" role="tablist"></nav><div class="pane" id="pf-pane"><p class="mono sub">Carregando…</p></div></div></div>
+      <div class="pf-dialog" hidden></div>`;
+    document.body.append(el);
+    this.stage = new AvatarStage(el.querySelector('canvas'));
+    el.addEventListener('click', (e) => this.click(e));
+    el.addEventListener('input', (e) => this.input(e));
+    el.addEventListener('change', (e) => this.input(e, true));
+    try { this.p = await this.api.myProfile(); }
+    catch (err) { this.toast(err.message || 'Não foi possível carregar o perfil.'); this.p = null; }
+    if (!this.p) { el.querySelector('#pf-pane').innerHTML = '<p class="sub">Não foi possível carregar seu perfil agora. Recarregue a página e tente de novo.</p>'; return; }
+    this.avatar = hasAvatar(this.p.avatar) ? normalize(this.p.avatar) : randomAvatar(this.p.id);
+    this.form = { display_name: this.p.display_name || '', username: this.p.username || '', bio: this.p.bio || '', pronouns: this.p.pronouns || '', location: this.p.location || '', website: this.p.website || '', gender_identity: [...(this.p.gender_identity || [])], show_gender: !!this.p.show_gender };
+    this.dirty = !hasAvatar(this.p.avatar); // avatar novo ainda não salvo
+    this.tab = 'conta'; this.renderTabs(); this.renderPane(); this.refresh();
+    this.last = performance.now(); const loop = (now) => { if (!this.el) return; this.stage.frame(Math.min(0.05, (now - this.last) / 1000)); this.last = now; this.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop);
+  }
+
+  renderTabs() {
+    const tabs = [['conta', 'Conta'], ['corpo', 'Corpo'], ['rosto', 'Cabelo e rosto'], ['roupas', 'Roupas'], ['acess', 'Acessórios']];
+    this.el.querySelector('.tabs').innerHTML = tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${k === this.tab}">${l}</button>`).join('');
+  }
+  renderPane() {
+    const a = this.avatar, f = this.form, p = this.p, pane = this.el.querySelector('#pf-pane');
+    const since = p.created_at ? new Date(p.created_at) : null, st = p.stats || {};
+    const html = {
+      conta: `<div class="field"><label for="pf-display">Nome de exibição</label><input id="pf-display" data-f="display_name" maxlength="50" value="${esc(f.display_name)}"></div>
+        <div class="field"><label for="pf-username">Nome de usuário</label><div class="at"><span>@</span><input id="pf-username" data-f="username" maxlength="24" value="${esc(f.username)}" autocapitalize="off" spellcheck="false"></div><small>De 3 a 24 caracteres: letras minúsculas, números, ponto ou sublinhado.</small></div>
+        <div class="field"><label for="pf-bio">Bio</label><textarea id="pf-bio" data-f="bio" maxlength="160" rows="3" placeholder="Conte em poucas palavras o que você explora">${esc(f.bio)}</textarea><small id="pf-bio-n">${f.bio.length}/160</small></div>
+        <div class="field"><label for="pf-pron">Pronomes</label><input id="pf-pron" data-f="pronouns" maxlength="30" list="pf-pron-list" value="${esc(f.pronouns)}" placeholder="Ex.: ela/dela"><datalist id="pf-pron-list">${PRONOUNS.map(x => `<option value="${x}"></option>`).join('')}</datalist></div>
+        <fieldset class="field"><legend>Identidade de gênero <small>(opcional, pode marcar mais de uma)</small></legend>
+          <div class="chips multi" data-f="gender_identity">${GENDERS.map(([v, l]) => `<button type="button" class="chip" data-v="${v}" aria-pressed="${f.gender_identity.includes(v)}">${l}</button>`).join('')}</div>
+          <label class="check"><input type="checkbox" data-f="show_gender" ${f.show_gender ? 'checked' : ''}><span>Mostrar no meu perfil público. Se não marcar, fica visível só para você.</span></label></fieldset>
+        <div class="field"><label for="pf-loc">Cidade ou região</label><input id="pf-loc" data-f="location" maxlength="60" value="${esc(f.location)}" placeholder="Ex.: Patrocínio, MG"></div>
+        <div class="field"><label for="pf-web">Link</label><input id="pf-web" data-f="website" maxlength="200" value="${esc(f.website)}" placeholder="seusite.com" inputmode="url" autocapitalize="off"></div>
+        <dl class="stats"><div><dt>Publicações</dt><dd>${st.posts ?? 0}</dd></div><div><dt>Salvos</dt><dd>${st.saved ?? 0}</dd></div><div><dt>Conexões criadas</dt><dd>${st.edges ?? 0}</dd></div></dl>
+        <p class="sub note">${since ? `Membro desde ${MONTHS[since.getMonth()]} de ${since.getFullYear()}. ` : ''}Sua conta é anônima e fica guardada neste navegador. Se você limpar os dados do navegador, perde o acesso a ela.</p>`,
+      corpo: `<div class="field"><span class="lbl">Ponto de partida</span><div class="chips">${PRESETS.map(([n], i) => `<button type="button" class="chip" data-preset="${i}">${n}</button>`).join('')}<button type="button" class="chip" data-act="random">Aleatório</button></div><small>São só atalhos. Tudo abaixo continua livre para ajustar.</small></div>
+        ${slider('height', 'Altura', a.height, 'baixa', 'alta')}${slider('weight', 'Peso', a.weight, 'magro', 'robusto')}${slider('curves', 'Curvas', a.curves, 'reto', 'curvilíneo')}${slider('shoulders', 'Ombros', a.shoulders, 'estreitos', 'largos')}
+        <div class="field"><span class="lbl">Tom de pele</span>${swatches('skin', SKIN, a.skin, false)}</div>`,
+      rosto: `<div class="field"><span class="lbl">Cabelo</span>${chips('hair', OPTIONS.hair, a.hair)}</div>
+        <div class="field"><span class="lbl">Cor do cabelo</span>${swatches('hairColor', HAIR_COLORS, a.hairColor)}</div>
+        <div class="field"><span class="lbl">Barba e bigode</span>${chips('facial', OPTIONS.facial, a.facial)}</div>
+        <div class="field"><span class="lbl">Cor da barba</span><div class="chips"><button type="button" class="chip" data-same="facialColor" aria-pressed="${!a.facialColor}">Igual ao cabelo</button></div>${swatches('facialColor', HAIR_COLORS, a.facialColor)}</div>
+        <div class="field"><span class="lbl">Olhos</span>${swatches('eyes', EYE_COLORS, a.eyes)}</div>`,
+      roupas: `<div class="field"><span class="lbl">Parte de cima</span>${chips('top', OPTIONS.top, a.top)}${a.bottom === 'vestido' ? '<small>Com vestido, a parte de cima segue o vestido.</small>' : ''}</div>
+        <div class="field"><span class="lbl">Cor de cima</span>${swatches('topColor', CLOTH_COLORS, a.topColor)}</div>
+        <div class="field"><span class="lbl">Parte de baixo</span>${chips('bottom', OPTIONS.bottom, a.bottom)}</div>
+        <div class="field"><span class="lbl">Cor de baixo</span>${swatches('bottomColor', CLOTH_COLORS, a.bottomColor)}</div>
+        <div class="field"><span class="lbl">Calçados</span>${chips('shoes', OPTIONS.shoes, a.shoes)}</div>
+        <div class="field"><span class="lbl">Cor dos calçados</span>${swatches('shoesColor', CLOTH_COLORS, a.shoesColor)}</div>`,
+      acess: `<div class="field"><span class="lbl">Óculos</span>${chips('glasses', OPTIONS.glasses, a.glasses)}</div>
+        <div class="field"><span class="lbl">Chapéu</span>${chips('hat', OPTIONS.hat, a.hat)}</div>
+        <div class="field"><span class="lbl">Cor do chapéu</span>${swatches('hatColor', CLOTH_COLORS, a.hatColor)}</div>
+        <div class="field"><span class="lbl">Brincos</span>${chips('earrings', [['nao', 'Sem brincos'], ['sim', 'Com brincos']], a.earrings ? 'sim' : 'nao')}</div>`,
+    }[this.tab];
+    pane.innerHTML = html; pane.scrollTop = 0;
+  }
+  refresh() {
+    this.stage.set(this.avatar);
+    this.el.querySelector('#pf-name').textContent = this.form.display_name || 'Sem nome';
+    this.el.querySelector('#pf-user').textContent = '@' + (this.form.username || '');
+    this.el.querySelector('[data-act=save]').disabled = !this.dirty;
+  }
+  touch(rebuild = true) { this.dirty = true; if (rebuild) { cancelAnimationFrame(this.rb); this.rb = requestAnimationFrame(() => this.refresh()); } else this.refresh(); }
+
+  click(e) {
+    const t = e.target.closest('button'); if (!t || !this.p && t.dataset.act !== 'back') return;
+    if (t.dataset.tab) { this.tab = t.dataset.tab; this.renderTabs(); this.renderPane(); return; }
+    const act = t.dataset.act;
+    if (act === 'back') return this.tryClose();
+    if (act === 'save') return this.save();
+    if (act === 'focus') { const face = t.getAttribute('aria-pressed') !== 'true'; t.setAttribute('aria-pressed', face); t.textContent = face ? 'Ver corpo' : 'Ver rosto'; this.stage.setFocus(face ? 'face' : 'body'); return; }
+    if (act === 'random') { this.avatar = randomAvatar(Math.random()); this.touch(); if (this.tab !== 'conta') this.renderPane(); return; }
+    if (act === 'discard') { this.close(); return; }
+    if (act === 'stay') { this.el.querySelector('.pf-dialog').hidden = true; return; }
+    if (act === 'save-close') { this.save().then(ok => ok && this.close()); return; }
+    if (t.dataset.preset) { this.avatar = normalize({ ...this.avatar, ...PRESETS[+t.dataset.preset][1] }); this.touch(); this.renderPane(); return; }
+    if (t.dataset.same) { this.avatar[t.dataset.same] = ''; this.touch(); this.renderPane(); return; }
+    const group = t.closest('[data-key],[data-f]');
+    if (!group) return;
+    if (group.dataset.f === 'gender_identity') {
+      const v = t.dataset.v, list = this.form.gender_identity, on = !list.includes(v);
+      this.form.gender_identity = on ? [...list, v] : list.filter(x => x !== v); t.setAttribute('aria-pressed', on); this.touch(false); return;
+    }
+    const key = group.dataset.key; if (!key || t.dataset.v == null) return;
+    let v = t.dataset.v; if (key === 'skin') v = +v; if (key === 'earrings') v = v === 'sim';
+    this.avatar = normalize({ ...this.avatar, [key]: v });
+    group.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b === t));
+    if (key === 'bottom' || key === 'facialColor') this.renderPane();
+    this.touch();
+  }
+  input(e, committed) {
+    const t = e.target;
+    if (t.dataset.f) {
+      const k = t.dataset.f; this.form[k] = t.type === 'checkbox' ? t.checked : t.value;
+      if (k === 'username') { const v = t.value.toLowerCase().replace(/[^a-z0-9._]/g, ''); if (v !== t.value) t.value = v; this.form.username = v; }
+      if (k === 'bio') this.el.querySelector('#pf-bio-n').textContent = `${t.value.length}/160`;
+      this.touch(false); return;
+    }
+    const key = t.dataset.key; if (!key) return;
+    if (t.type === 'range') { this.avatar = normalize({ ...this.avatar, [key]: +t.value / 100 }); this.touch(); }
+    else if (t.type === 'color') { this.avatar = normalize({ ...this.avatar, [key]: t.value }); this.touch(); if (committed) this.renderPane(); }
+  }
+  async save() {
+    const btn = this.el.querySelector('[data-act=save]'); btn.disabled = true; btn.textContent = 'Salvando…';
+    try {
+      const p = await this.api.updateProfile({ ...this.form, avatar: this.avatar });
+      this.p = p; this.form.username = p.username; this.form.website = p.website || ''; this.dirty = false;
+      this.toast('Perfil salvo.'); this.onSaved && this.onSaved(p); if (this.tab === 'conta') this.renderPane(); return true;
+    } catch (err) { this.toast(err.message || 'Não foi possível salvar. Tente de novo.'); return false; }
+    finally { btn.textContent = 'Salvar'; this.refresh(); }
+  }
+  tryClose() {
+    if (!this.dirty) return this.close();
+    const d = this.el.querySelector('.pf-dialog');
+    d.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="Alterações não salvas"><p>Você tem alterações não salvas no perfil.</p><div class="acts"><button class="btn pri" data-act="save-close">Salvar e sair</button><button class="btn" data-act="discard">Sair sem salvar</button><button class="btn" data-act="stay">Continuar editando</button></div></div>`;
+    d.hidden = false;
+  }
+  close() { cancelAnimationFrame(this.raf); this.stage.dispose(); this.el.remove(); this.el = null; this.onClose && this.onClose(); }
+}

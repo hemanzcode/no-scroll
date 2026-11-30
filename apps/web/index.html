@@ -36,7 +36,12 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .home h1{font:700 clamp(40px,10.5vw,128px)/.9 var(--display);letter-spacing:-.03em;margin:0;text-wrap:balance}
 .home .tag{color:var(--signal);letter-spacing:.42em;font-size:clamp(11px,1.4vw,14px);margin:0 0 4px}
 .home .lede{max-width:50ch;color:#c5cce0;margin:0;font-size:clamp(14px,1.5vw,17px)}
-.doors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:1040px}
+.doors{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;max-width:1240px}
+.home-foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:0}
+.home-foot .btn{background:rgba(10,15,28,.62)}
+.me-btn{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--deep);display:grid;place-items:center;flex:none}
+.me-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7}
+.me-btn:hover{border-color:var(--signal);color:var(--signal)}
 .door{text-align:left;border:1px solid var(--line);border-radius:16px;padding:16px 18px;background:rgba(10,15,28,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;flex-direction:column;gap:4px;transition:border-color .2s,transform .2s}
 .door:hover:not(:disabled){border-color:var(--signal);transform:translateY(-2px)}
 .door:disabled{opacity:.55;cursor:default}
@@ -131,6 +136,79 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .pub select option{background:#0b1020;color:var(--ink)}
 .pub textarea{resize:vertical;line-height:1.5}
 .pub input[type=file]{padding:9px}
+/* Telas de perfil e cidade */
+.screen{position:fixed;inset:0;z-index:30;background:var(--void);display:flex;flex-direction:column}
+.scr-top{display:flex;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap}
+.scr-top h2{font:500 15px var(--display);margin:0;flex:1;letter-spacing:.02em}
+.prof-grid>*{min-width:0}
+.prof-grid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,440px);gap:16px;padding:0 16px 16px}
+.stage-wrap{position:relative;border:1px solid var(--line);border-radius:20px;overflow:hidden;background:radial-gradient(120% 80% at 50% 30%,#141b30 0%,#070a12 70%)}
+.stage-wrap canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+.stage-tools{position:absolute;right:12px;top:12px;display:flex;gap:8px}
+.stage-tools .btn{background:var(--deep)}
+.nameplate{position:absolute;left:16px;bottom:14px;display:flex;flex-direction:column;gap:2px;pointer-events:none}
+.nameplate b{font:500 clamp(18px,2.4vw,26px) var(--display)}
+.nameplate span{color:var(--mute);font-family:var(--mono);font-size:13px}
+.editor{display:flex;flex-direction:column;min-height:0;border:1px solid var(--line);border-radius:20px;background:var(--deep)}
+.tabs{display:flex;gap:4px;padding:8px;border-bottom:1px solid var(--line);overflow-x:auto;flex:none}
+.tabs button{padding:8px 12px;border-radius:999px;font-size:13.5px;color:var(--mute);white-space:nowrap;min-height:36px}
+.tabs button[aria-selected=true]{background:rgba(255,196,119,.14);color:var(--signal)}
+.pane{flex:1;overflow:auto;padding:16px 18px 22px;display:flex;flex-direction:column;gap:16px;overscroll-behavior:contain}
+.field{display:flex;flex-direction:column;gap:7px;border:0;margin:0;padding:0;min-width:0}
+.field>label,.field legend,.lbl{font-size:13px;color:#c5cce0;padding:0}
+.field small,.field legend small{color:var(--mute);font-size:12px}
+.field input:not([type=checkbox]):not([type=color]):not([type=range]),.field textarea{border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.05);padding:10px 12px;font-size:15px;color:var(--ink);min-height:44px;width:100%}
+.field textarea{resize:vertical;line-height:1.5}
+.at{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.05)}
+.at span{padding-left:12px;color:var(--mute)}
+.at input{border:0!important;background:none!important}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:7px 12px;font-size:13.5px;color:#c5cce0;min-height:36px}
+.chip:hover{border-color:rgba(255,196,119,.5)}
+.chip[aria-pressed=true]{background:rgba(255,196,119,.14);border-color:var(--signal);color:var(--signal)}
+.swatches{display:flex;flex-wrap:wrap;gap:8px}
+.sw{width:32px;height:32px;border-radius:50%;background:var(--c);border:2px solid rgba(255,255,255,.14);position:relative}
+.sw[aria-pressed=true]{outline:2px solid var(--signal);outline-offset:2px}
+.sw.custom{display:grid;place-items:center;background:conic-gradient(#ff7d6b,#ffc477,#5fd4c4,#3d7bd9,#b79cff,#ff7d6b);cursor:pointer;overflow:hidden}
+.sw.custom input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.sw.custom span{font-weight:600;color:#111;pointer-events:none}
+.slider{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#c5cce0}
+.slider span{display:grid;grid-template-columns:1fr auto auto;gap:10px}
+.slider small{color:var(--mute);font-size:11.5px}
+.slider input{width:100%;accent-color:var(--signal);height:28px}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;color:#c5cce0}
+.check input{width:18px;height:18px;accent-color:var(--signal);margin-top:2px;flex:none}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}
+.stats div{border:1px solid var(--line);border-radius:12px;padding:10px}
+.stats dt{color:var(--mute);font-size:12px}
+.stats dd{margin:2px 0 0;font:500 20px var(--display);font-variant-numeric:tabular-nums}
+.note{text-transform:none;letter-spacing:0;font-family:var(--body);font-size:13px;line-height:1.5}
+.pf-dialog{position:fixed;inset:0;background:rgba(4,6,12,.66);display:grid;place-items:center;padding:16px;z-index:40}
+.pf-dialog .box{background:rgba(9,13,24,.98);border:1px solid var(--line);border-radius:16px;padding:18px;max-width:420px;display:flex;flex-direction:column;gap:12px}
+.pf-dialog p{margin:0}
+.city canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.city-top{position:relative;z-index:2;background:linear-gradient(rgba(4,6,12,.85),rgba(4,6,12,0))}
+.city-top .btn{background:var(--deep)}
+.online{color:var(--signal);text-transform:none;letter-spacing:.02em}
+.city-hint{bottom:22px;z-index:2}
+.joy{position:absolute;left:24px;bottom:28px;width:124px;height:124px;border-radius:50%;border:1px solid var(--line);background:rgba(9,13,24,.55);z-index:3;display:grid;place-items:center;touch-action:none}
+.joy i{width:52px;height:52px;border-radius:50%;background:rgba(255,196,119,.85);display:block;transition:transform .05s}
+.pcard{position:absolute;right:16px;top:70px;width:min(320px,calc(100vw - 32px));z-index:3;background:rgba(9,13,24,.96);border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.pcard p{margin:0}
+.pcard a{color:var(--signal)}
+@media (max-width:860px){
+  .doors{grid-template-columns:1fr 1fr}
+  .prof-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(240px,40%) minmax(0,1fr);padding:0 10px 10px;gap:10px}
+  .stage-tools .btn{padding:7px 10px;min-height:36px;font-size:13px}
+  .stage-tools{top:auto;bottom:12px}
+  .city-hint{bottom:auto;top:116px}
+  .joy{bottom:max(28px,env(safe-area-inset-bottom))}
+  .scr-top{padding:10px}
+  .scr-top h2{font-size:13px}
+  .stats dd{font-size:17px}
+  .pcard{top:auto;bottom:16px;right:12px}
+}
+@media (max-width:560px){ .doors{grid-template-columns:1fr} .city-top h2{display:none} }
 /* Publicação completa: abre por cima, o grafo continua atrás */
 .full{position:fixed;inset:0;background:rgba(4,6,12,.66);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);display:grid;place-items:center;padding:16px;z-index:10}
 .sheet{width:min(720px,100%);max-height:92%;overflow:auto;overscroll-behavior:contain;background:rgba(9,13,24,.97);border:1px solid var(--line);border-radius:20px;padding:22px clamp(18px,4vw,34px) 28px;display:flex;flex-direction:column;gap:14px}
@@ -181,9 +259,10 @@ button{cursor:pointer;background:none;border:0;padding:0}
   <div class="doors">
     <button class="door" id="door-me"><b>Meu Universo</b><span>Suas publicações, o que você salvou e as conexões que criou.</span><i class="mono" id="meta-me">&nbsp;</i></button>
     <button class="door" id="door-global"><b>Universo Global</b><span>O espaço coletivo. Descubra o que fica fora dos seus assuntos habituais.</span><i class="mono" id="meta-global">&nbsp;</i></button>
+    <button class="door" id="door-city"><b>Cidade</b><span>Os avatares de todo mundo andando pelas ruas. Você controla o seu.</span><i class="mono">Andar pela cidade</i></button>
     <button class="door" id="door-cont"><b>Continuar Explorando</b><span id="cont-desc">Volta ao último ponto visitado, com a mesma câmera e o mesmo caminho.</span><i class="mono" id="meta-cont">&nbsp;</i></button>
   </div>
-  <p class="mono sim">Protótipo da etapa 1 · dados simulados</p>
+  <p class="home-foot"><span class="mono sim">Protótipo da etapa 1 · dados simulados</span><button class="btn" id="door-profile">Seu perfil e avatar</button></p>
 </main>
 
 <div id="hud" hidden>
@@ -194,10 +273,12 @@ button{cursor:pointer;background:none;border:0;padding:0}
       <button role="tab" id="tab-me" aria-selected="false">Meu Universo</button>
       <button role="tab" id="tab-global" aria-selected="true">Universo Global</button>
     </div>
+    <button class="btn pub-btn" id="btn-city">Cidade</button>
     <form class="search" id="search" autocomplete="off">
       <input id="q" type="search" placeholder="Buscar assunto, autor ou ideia" aria-label="Buscar">
       <ul class="results" id="results" hidden></ul>
     </form>
+    <button class="me-btn" id="btn-profile" title="Seu perfil e avatar" aria-label="Seu perfil e avatar"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></button>
   </header>
 
   <nav class="tools" aria-label="Controles de navegação">
