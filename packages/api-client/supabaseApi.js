@@ -6,9 +6,24 @@ import { USERS, TOPICS } from '../domain/data.js';
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const timeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('tempo esgotado')), ms))]);
 
+// Lê o que o Supabase devolveu na volta de um link de e-mail ou do Google, antes que o cliente limpe a URL.
+function readAuthReturn() {
+  const h = new URLSearchParams(location.hash.slice(1)), q = new URLSearchParams(location.search);
+  const get = (k) => h.get(k) || q.get(k);
+  return { type: get('type'), error: get('error_code') || get('error'), description: get('error_description') };
+}
+const accountError = (msg) => { const e = new Error(msg || 'Crie sua conta ou entre para fazer isso.'); e.needAccount = true; return e; };
+
 export async function connectSupabase(url, key) {
+  const authReturn = readAuthReturn();
   const sb = createClient(url, key);
-  const ok = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
+  let account = null;
+  const ok = (r) => {
+    if (!r.error) return r.data;
+    const m = r.error.message || '';
+    if (/Crie sua conta/.test(m) || /row-level security/i.test(m) && account && account.visitor) throw accountError(m.startsWith('Crie') ? m : null);
+    throw new Error(m);
+  };
 
   // Falha rápido quando a rede está bloqueada (ex.: prévia sem acesso externo).
   const topics = ok(await timeout(sb.from('topics').select('id,name,hue'), 6000));
@@ -17,7 +32,16 @@ export async function connectSupabase(url, key) {
   let session = (await sb.auth.getSession()).data.session;
   if (!session) { const r = await sb.auth.signInAnonymously(); session = r.error ? null : r.data.session; }
   let me = null;
-  if (session) { try { me = ok(await sb.rpc('my_profile_id')); } catch (e) {} }
+  if (session) {
+    try { me = ok(await sb.rpc('my_profile_id')); } catch (e) {}
+    try { account = ok(await sb.rpc('my_account')); } catch (e) { account = { visitor: !!session.user.is_anonymous, providers: [] }; }
+  }
+  // Troca de usuário (entrar, sair, outra aba) recarrega o app inteiro: tudo depende de quem é "me".
+  const startUser = session ? session.user.id : null;
+  sb.auth.onAuthStateChange((ev, s) => {
+    const uid = s ? s.user.id : null;
+    if ((ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') && uid !== startUser) setTimeout(() => location.reload(), 50);
+  });
 
   for (const k of Object.keys(TOPICS)) delete TOPICS[k];
   for (const t of topics) TOPICS[t.id] = { name: t.name, hue: t.hue };
@@ -41,10 +65,68 @@ export async function connectSupabase(url, key) {
     if (missing.length) addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue,avatar_url').in('id', missing)));
     return { nodes, edges: g.edges || [], remaining: g.remaining || 0 };
   };
-  const needAuth = () => { if (!me) throw new Error('Entrada anônima indisponível. Tente recarregar.'); };
+  const needAuth = () => { if (!me) throw new Error('Entrada anônima indisponível. Tente recarregar.'); if (account && account.visitor) throw accountError(); };
+  const home = location.origin + location.pathname;
+  const clean = (e) => {
+    const m = (e && e.message) || '';
+    if (/already been registered|already registered|email_exists/i.test(m)) return 'Esse e-mail já tem conta. Use Entrar.';
+    if (/Invalid login credentials/i.test(m)) return 'E-mail ou senha incorretos.';
+    if (/Email not confirmed/i.test(m)) return 'Confirme seu e-mail pelo link que enviamos antes de entrar.';
+    if (/rate limit|too many/i.test(m)) return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.';
+    if (/Password should be at least|weak/i.test(m)) return 'A senha precisa ter pelo menos 8 caracteres, com letras e números.';
+    if (/same as the old|different from the old/i.test(m)) return 'A nova senha precisa ser diferente da atual.';
+    if (/provider is not enabled|Unsupported provider/i.test(m)) return 'Entrar com Google ainda não foi ativado.';
+    if (/Manual linking is disabled/i.test(m)) return 'Vincular o Google ainda não foi ativado no servidor.';
+    if (/invalid.*email|Unable to validate email/i.test(m)) return 'Esse e-mail não parece válido.';
+    return m || 'Não foi possível concluir. Tente de novo.';
+  };
+  const auth = (r) => { if (r.error) throw new Error(clean(r.error)); return r.data; };
+  const accountApi = {
+    info: () => account,
+    authReturn,
+    async refresh() { account = ok(await sb.rpc('my_account')); return account; },
+    // Visitante vira conta: o e-mail é vinculado ao mesmo usuário, então nada se perde.
+    async startSignup(email) {
+      if (account && !account.visitor) throw new Error('Você já está em uma conta.');
+      auth(await sb.auth.updateUser({ email }, { emailRedirectTo: home }));
+    },
+    async signIn(email, password) { auth(await sb.auth.signInWithPassword({ email, password })); },
+    async google() {
+      const opts = { provider: 'google', options: { redirectTo: home } };
+      if (account && account.visitor) {
+        const r = await sb.auth.linkIdentity(opts);
+        if (!r.error) return;
+        if (!/Manual linking is disabled/i.test(r.error.message)) throw new Error(clean(r.error));
+      }
+      auth(await sb.auth.signInWithOAuth(opts));
+    },
+    googleSignIn: async () => auth(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: home } })),
+    async resetPassword(email) { auth(await sb.auth.resetPasswordForEmail(email, { redirectTo: home })); },
+    async setPassword(password) { auth(await sb.auth.updateUser({ password })); },
+    suggestUsername: async (base) => ok(await sb.rpc('suggest_username', { p_base: base })),
+    async finishOnboarding(username, displayName) {
+      account = ok(await sb.rpc('finish_onboarding', { p_username: username, p_display_name: displayName }));
+      if (me) USERS[me] = { ...(USERS[me] || {}), username: account.username, display_name: 'Você' };
+      return account;
+    },
+    async signOut() { await sb.auth.signOut(); location.reload(); },
+    async deleteAccount() {
+      if (!session) throw new Error('Sessão não encontrada.');
+      const folder = session.user.id, bucket = sb.storage.from('media');
+      for (let i = 0; i < 20; i++) {
+        const list = ok(await bucket.list(folder, { limit: 100 }));
+        if (!list.length) break;
+        ok(await bucket.remove(list.map(f => folder + '/' + f.name)));
+        if (list.length < 100) break;
+      }
+      ok(await sb.rpc('delete_my_account'));
+      await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+      location.replace(home);
+    },
+  };
 
   return {
-    live: true, canWrite: !!me, me, users: USERS, topics: TOPICS,
+    live: true, canWrite: !!me, get member() { return !!me && !!account && !account.visitor; }, account: accountApi, me, users: USERS, topics: TOPICS,
     isSaved: (id) => saved.has(id),
     async toggleSaved(id) {
       needAuth();
@@ -82,9 +164,10 @@ export async function connectSupabase(url, key) {
       const row = ok(await sb.from('posts').insert({ author_id: me, topic_id: topic, content_type, title, content_text, keywords, visibility, media_reference, duration: duration || null }).select().single());
       return post({ ...row, topic: row.topic_id });
     },
-    myProfile: async () => { needAuth(); const p = ok(await sb.rpc('my_profile')); if (p) USERS[p.id] = { username: p.username, display_name: 'Você', hue: p.hue }; return p; },
+    myProfile: async () => { if (!me) needAuth(); const p = ok(await sb.rpc('my_profile')); if (p) USERS[p.id] = { username: p.username, display_name: 'Você', hue: p.hue }; return p; },
     async updateProfile(fields) {
-      needAuth(); const p = ok(await sb.rpc('update_my_profile', { p: fields }));
+      if (!me) needAuth();
+      const p = ok(await sb.rpc('update_my_profile', { p: account && account.visitor ? { avatar: fields.avatar } : fields }));
       if (p) USERS[p.id] = { username: p.username, display_name: 'Você', hue: p.hue }; return p;
     },
     async uploadPhoto(blob, previousUrl) {

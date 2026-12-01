@@ -15,7 +15,7 @@ const swatches = (key, list, value, custom = true) => `<div class="swatches" dat
 const slider = (key, label, value, lo, hi) => `<label class="slider"><span>${label}<small>${lo}</small><small>${hi}</small></span><input type="range" min="0" max="100" step="1" data-key="${key}" value="${Math.round(value * 100)}"></label>`;
 
 export class ProfileScreen {
-  constructor({ api, toast, onClose, onSaved }) { this.api = api; this.toast = toast; this.onClose = onClose; this.onSaved = onSaved; }
+  constructor({ api, toast, auth, onClose, onSaved }) { this.api = api; this.auth = auth; this.toast = toast; this.onClose = onClose; this.onSaved = onSaved; }
 
   async open() {
     const el = this.el = document.createElement('section'); el.className = 'screen profile'; el.setAttribute('aria-label', 'Perfil');
@@ -50,7 +50,7 @@ export class ProfileScreen {
     const a = this.avatar, f = this.form, p = this.p, pane = this.el.querySelector('#pf-pane');
     const since = p.created_at ? new Date(p.created_at) : null, st = p.stats || {};
     const html = {
-      conta: `<div class="photo-row"><div class="photo" style="${this.photoUrl() ? `background-image:url('${esc(this.photoUrl())}')` : ''}">${this.photoUrl() ? '' : esc((f.display_name || '?')[0])}</div>
+      conta: this.visitor() ? this.visitorPane() : `<div class="photo-row"><div class="photo" style="${this.photoUrl() ? `background-image:url('${esc(this.photoUrl())}')` : ''}">${this.photoUrl() ? '' : esc((f.display_name || '?')[0])}</div>
           <div class="photo-acts"><label class="btn pri file-btn">${this.photoUrl() ? 'Trocar foto' : 'Adicionar foto'}<input type="file" accept="image/jpeg,image/png,image/webp,image/heic" id="pf-photo"></label>
           ${this.photoUrl() ? '<button type="button" class="btn" data-act="remove-photo">Remover foto</button>' : ''}
           <label class="check"><input type="checkbox" data-act="use-face" ${a.face ? 'checked' : ''} ${this.photoUrl() ? '' : 'disabled'}><span>Usar a foto no rosto do avatar</span></label>
@@ -65,7 +65,7 @@ export class ProfileScreen {
         <div class="field"><label for="pf-loc">Cidade ou região</label><input id="pf-loc" data-f="location" maxlength="60" value="${esc(f.location)}" placeholder="Ex.: Patrocínio, MG"></div>
         <div class="field"><label for="pf-web">Link</label><input id="pf-web" data-f="website" maxlength="200" value="${esc(f.website)}" placeholder="seusite.com" inputmode="url" autocapitalize="off"></div>
         <dl class="stats"><div><dt>Publicações</dt><dd>${st.posts ?? 0}</dd></div><div><dt>Salvos</dt><dd>${st.saved ?? 0}</dd></div><div><dt>Conexões criadas</dt><dd>${st.edges ?? 0}</dd></div></dl>
-        <p class="sub note">${since ? `Membro desde ${MONTHS[since.getMonth()]} de ${since.getFullYear()}. ` : ''}Sua conta é anônima e fica guardada neste navegador. Se você limpar os dados do navegador, perde o acesso a ela.</p>`,
+        ${this.accountBlock(since)}`,
       corpo: `<div class="field"><span class="lbl">Estilo do avatar</span>${chips('style', [['realista', 'Realista'], ['estilizado', 'Estilizado']], a.style)}<small>${a.style === 'realista' ? 'Corpo humano realista (base MakeHuman). O rosto da foto funciona no estilo Estilizado.' : 'Visual de boneco, mais leve. Aceita o rosto da sua foto.'}</small></div>
         <div class="field"><span class="lbl">Ponto de partida</span><div class="chips">${PRESETS.map(([n], i) => `<button type="button" class="chip" data-preset="${i}">${n}</button>`).join('')}<button type="button" class="chip" data-act="random">Aleatório</button></div><small>São só atalhos. Tudo abaixo continua livre para ajustar.</small></div>
         ${a.style === 'realista' ? slider('shape', 'Forma do corpo', a.shape, 'base A', 'base B') : ''}
@@ -122,6 +122,21 @@ export class ProfileScreen {
     if (act === 'random') { this.avatar = randomAvatar(Math.random()); this.touch(); if (this.tab !== 'conta') this.renderPane(); return; }
     if (act === 'remove-photo') { this.pendingPhoto = null; this.removedPhoto = true; this.avatar = normalize({ ...this.avatar, face: null, skinColor: '' }); this.touch(); this.renderPane(); return; }
     if (act === 'discard') { this.close(); return; }
+    if (act === 'auth-signup' || act === 'auth-signin') { this.auth && this.auth.open(act === 'auth-signup' ? 'signup' : 'signin'); return; }
+    if (act === 'signout') { t.disabled = true; this.api.account.signOut(); return; }
+    if (act === 'change-pass') {
+      const a = this.api.account.info(); t.disabled = true;
+      this.api.account.resetPassword(a.email).then(() => this.toast(`Enviamos um link para ${a.email}. Abra-o para criar a senha nova.`)).catch(err => this.toast(err.message)).finally(() => { t.disabled = false; });
+      return;
+    }
+    if (act === 'delete-account') return this.deleteDialog();
+    if (act === 'delete-confirm') {
+      const m = this.el.querySelector('#pf-del-msg');
+      if (this.el.querySelector('#pf-del').value.trim().toUpperCase() !== 'EXCLUIR') { m.textContent = 'Digite EXCLUIR para confirmar.'; return; }
+      t.disabled = true; t.textContent = 'Excluindo…';
+      this.api.account.deleteAccount().catch(err => { m.textContent = err.message || 'Não foi possível excluir. Tente de novo.'; t.disabled = false; t.textContent = 'Excluir conta'; });
+      return;
+    }
     if (act === 'stay') { this.el.querySelector('.pf-dialog').hidden = true; return; }
     if (act === 'save-close') { this.save().then(ok => ok && this.close()); return; }
     if (t.dataset.preset) { this.avatar = normalize({ ...this.avatar, ...PRESETS[+t.dataset.preset][1] }); this.touch(); this.renderPane(); return; }
@@ -180,6 +195,34 @@ export class ProfileScreen {
       this.toast('Perfil salvo.'); this.onSaved && this.onSaved(p); if (this.tab === 'conta') this.renderPane(); return true;
     } catch (err) { this.toast(err.message || 'Não foi possível salvar. Tente de novo.'); return false; }
     finally { btn.textContent = 'Salvar'; this.refresh(); }
+  }
+  visitor() { const a = this.api.account && this.api.account.info(); return !!(a && a.visitor); }
+  visitorPane() {
+    return `<div class="visitor-box"><h3>Você está como visitante</h3>
+      <p>Você pode explorar os universos, passear pela cidade e montar seu avatar. Para publicar, criar conexões, conversar, ter foto e nome no perfil e entrar de qualquer aparelho, crie sua conta.</p>
+      <p class="sub">O avatar que você montar agora continua com você depois do cadastro.</p>
+      <div class="au-row"><button class="btn pri" data-act="auth-signup">Criar conta</button><button class="btn" data-act="auth-signin">Já tenho conta</button></div></div>`;
+  }
+  accountBlock(since) {
+    const a = this.api.account && this.api.account.info();
+    const when = since ? `Membro desde ${MONTHS[since.getMonth()]} de ${since.getFullYear()}.` : '';
+    if (!a) return `<p class="sub note">${when}</p>`;
+    const prov = (a.providers || []).filter(p => p !== 'anonymous'), via = prov.map(p => p === 'google' ? 'Google' : 'e-mail e senha').join(' e ');
+    return `<section class="acct"><h3>Conta</h3>
+      <dl class="acct-dl"><div><dt>E-mail</dt><dd>${esc(a.email || '—')}</dd></div><div><dt>Entrada</dt><dd>${esc(via || '—')}</dd></div></dl>
+      ${a.pending_email ? `<p class="sub">Aguardando confirmação de ${esc(a.pending_email)}.</p>` : ''}
+      <div class="au-row">${a.email ? `<button type="button" class="btn" data-act="change-pass">${prov.includes('email') ? 'Trocar senha' : 'Criar senha'}</button>` : ''}<button type="button" class="btn" data-act="signout">Sair da conta</button></div>
+      <p class="sub note">${when} <a href="/termos.html" target="_blank" rel="noopener">Termos de Uso</a> · <a href="/privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>
+      <button type="button" class="lnk danger" data-act="delete-account">Excluir minha conta</button></section>`;
+  }
+  deleteDialog() {
+    const d = this.el.querySelector('.pf-dialog');
+    d.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="Excluir conta"><p><b>Excluir sua conta para sempre?</b></p>
+      <p class="sub">Isso apaga seu perfil, avatar, foto, publicações, arquivos, conexões que você criou, itens salvos e suas mensagens. Não dá para desfazer.</p>
+      <label class="au-field"><span>Para confirmar, digite EXCLUIR</span><input id="pf-del" autocapitalize="characters" autocomplete="off"></label>
+      <p class="au-msg bad" id="pf-del-msg"></p>
+      <div class="acts"><button class="btn danger-btn" data-act="delete-confirm">Excluir conta</button><button class="btn" data-act="stay">Cancelar</button></div></div>`;
+    d.hidden = false;
   }
   tryClose() {
     if (!this.dirty) return this.close();

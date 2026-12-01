@@ -308,6 +308,36 @@ button.person:hover{background:rgba(255,255,255,.05)}
   .sheet{max-height:94%;border-radius:20px 20px 0 0}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Entrar e criar conta */
+.toast{z-index:70}
+.auth-wrap{position:fixed;inset:0;z-index:60;background:rgba(4,6,12,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:grid;place-items:center;padding:16px;overflow:auto}
+.auth{position:relative;width:min(420px,100%);background:rgba(9,13,24,.98);border:1px solid var(--line);border-radius:18px;padding:22px 20px 18px;display:flex;flex-direction:column;gap:12px;max-height:calc(100dvh - 32px);overflow:auto}
+.auth h2{font:600 22px/1.2 var(--display);margin:0;padding-right:40px}
+.auth p{margin:0}
+.auth .x{position:absolute;top:14px;right:14px}
+.auth form{display:flex;flex-direction:column;gap:10px}
+.au-field{display:flex;flex-direction:column;gap:5px;font-size:13px;color:#c5cce0}
+.au-field input,.auth .at{min-height:46px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.05);padding:0 12px;font-size:16px;color:var(--ink);width:100%}
+.auth .at{display:flex;align-items:center;padding:0}.auth .at i{font-style:normal;color:var(--mute);padding-left:12px}.auth .at input{flex:1;min-width:0;border:0;background:none;height:44px;padding:0 10px 0 4px;font-size:16px}
+.au-hint{color:var(--mute);font-size:12.5px;margin-top:-4px}
+.au-msg{font-size:13.5px;color:#9fe0b8;min-height:0}.au-msg:empty{display:none}.au-msg.bad{color:#ff9d8f}
+.au-alt{text-align:center;font-size:13.5px;color:var(--mute)}
+.au-fine{font-size:12px;color:var(--mute);text-align:center}
+.auth a,.acct a{color:var(--signal)}
+.au-row{display:flex;flex-wrap:wrap;gap:8px}
+.lnk{color:var(--signal);text-decoration:underline;text-underline-offset:3px;font-size:inherit}
+.lnk.danger{color:#ff9d8f;align-self:flex-start;font-size:13px}
+.btn.wide{width:100%;justify-content:center;min-height:46px}
+.g-btn{width:100%;justify-content:center;min-height:46px;background:#fff;color:#1f1f1f;border-color:#fff;font-weight:600}.g-btn:hover{color:#1f1f1f;filter:brightness(.96)}
+.or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12px}.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.auth .check{border-top:0;padding-top:2px}
+.visitor-box{border:1px solid var(--line);border-radius:16px;padding:16px;background:rgba(255,196,119,.05);display:flex;flex-direction:column;gap:10px}
+.visitor-box h3,.acct h3{margin:0;font:600 16px/1.3 var(--body)}.visitor-box p{margin:0}
+.acct{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.acct-dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:0}.acct-dl dt{color:var(--mute);font-size:12px}.acct-dl dd{margin:0;overflow-wrap:anywhere}
+.danger-btn{border-color:#ff7d6b;color:#ffb3a8}.danger-btn:hover{background:rgba(255,125,107,.12)}
+.pf-dialog .au-field input{font-size:16px}
 </style>
 </head>
 <body>
@@ -325,7 +355,7 @@ button.person:hover{background:rgba(255,255,255,.05)}
     <button class="door" id="door-city"><b>Cidade</b><span>Os avatares de todo mundo andando pelas ruas. Você controla o seu.</span><i class="mono">Andar pela cidade</i></button>
     <button class="door" id="door-cont"><b>Continuar Explorando</b><span id="cont-desc">Volta ao último ponto visitado, com a mesma câmera e o mesmo caminho.</span><i class="mono" id="meta-cont">&nbsp;</i></button>
   </div>
-  <p class="home-foot"><span class="mono sim">Protótipo da etapa 1 · dados simulados</span><button class="btn" id="door-profile">Seu perfil e avatar</button><button class="btn" id="door-chat">Mensagens <i class="unread" hidden></i></button></p>
+  <p class="home-foot"><span class="mono sim">Protótipo da etapa 1 · dados simulados</span><button class="btn pri" id="door-auth" hidden>Entrar ou criar conta</button><button class="btn" id="door-profile">Seu perfil e avatar</button><button class="btn" id="door-chat">Mensagens <i class="unread" hidden></i></button></p>
 </main>
 
 <div id="hud" hidden>

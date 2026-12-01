@@ -21,6 +21,7 @@ function edgesAmongSync(ids, scope) {
 }
 
 export const api = {
+  member: true,
   me: ME, users: USERS, topics: TOPICS,
   isSaved: (id) => saved.has(id),
   toggleSaved(id) { saved.has(id) ? saved.delete(id) : saved.add(id); return saved.has(id); },

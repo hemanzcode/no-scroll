@@ -4,12 +4,20 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { ProfileScreen } from './profile.js';
 import { City } from './city.js';
 import { ChatScreen } from './chat.js';
+import { createAuth } from './auth.js';
 import { GraphEngine } from '../../packages/graph-engine/engine.js';
 import { Space, EDGE_STYLE } from '../../packages/graph-renderer/space.js';
 import { TYPES, drawMedia, drawWave, live } from '../../packages/graph-renderer/cards.js';
 import { TOPICS, USERS, userOf, topicOf, hash, rng } from '../../packages/domain/data.js';
 
 let api = mockApi;
+let auth = null;
+// Visitante só explora: ações que gravam algo pedem conta antes.
+function needAccount(reason) {
+  if (!api.live || api.member) return false;
+  if (auth) auth.open('signup', reason); return true;
+}
+function fail(err, fallback) { if (err && err.needAccount && auth) auth.open('signup'); else toast((err && err.message) || fallback || 'Não foi possível concluir. Tente de novo.'); }
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -235,6 +243,7 @@ $('panel').addEventListener('click', async (ev) => {
   if (t.dataset.go) return select(t.dataset.go);
   if (t.dataset.edge) {
     const e = t.dataset.edge, d = t.dataset.do;
+    if (needAccount('Crie sua conta para avaliar conexões.')) return;
     if (d === 'ok') { const r = await engine.advanceEdge(e); toast(`Seu apoio foi registrado. Estado atual: ${STATUS[r.status].toLowerCase()}. Só a validação de várias pessoas confirma uma conexão.`); }
     else if (d === 'contest') { const r = await engine.contestEdge(e); toast(r && r.status === 'contestada' ? 'Conexão contestada.' : 'Sua contestação foi registrada.'); }
     else { await engine.rejectEdge(e); toast('Conexão rejeitada. Ela não aparece mais para você.'); }
@@ -244,9 +253,10 @@ $('panel').addEventListener('click', async (ev) => {
   if (a === 'close') deselect();
   else if (a === 'expand') expand(id);
   else if (a === 'open') openFull(id);
+  else if ((a === 'save' || a === 'link') && needAccount(a === 'save' ? 'Crie sua conta para salvar publicações no Meu Universo.' : 'Crie sua conta para criar conexões entre ideias.')) return;
   else if (a === 'save') { const on = await api.toggleSaved(id); toast(on ? 'Salvo no Meu Universo.' : 'Removido dos salvos.'); renderPanel(); refreshHome(); }
   else if (a === 'link') startLink(id);
-  } catch (err) { toast(err.message || 'Não foi possível concluir. Tente de novo.'); }
+  } catch (err) { fail(err); }
 });
 
 /* ---------- publicação completa ---------- */
@@ -277,7 +287,7 @@ function askLinkNote(to) {
   b.querySelector('form').onsubmit = async (ev) => {
     ev.preventDefault();
     try { await engine.createEdge(from, to, $('link-note').value.trim() || 'Conexão pessoal'); cancelLink(); toast('Conexão criada como proposta.'); select(from, { pushTrail: false }); }
-    catch (err) { toast(err.message || 'Não foi possível criar a conexão.'); }
+    catch (err) { fail(err, 'Não foi possível criar a conexão.'); }
   };
   $('link-note').focus();
 }
@@ -295,6 +305,7 @@ function mediaDuration(file, kind) {
 }
 function openPublish() {
   if (!api.canWrite) return toast('Publicar fica disponível na versão conectada ao banco. Aqui os dados são simulados.');
+  if (needAccount('Crie sua conta para publicar.')) return;
   stopPlayer(); const el = $('full');
   el.innerHTML = `<form class="sheet pub" id="pub-form" role="dialog" aria-modal="true" aria-label="Nova publicação">
     <div class="phead"><span class="badge mono" style="--tint:var(--signal)">NOVA PUBLICAÇÃO</span><button type="button" class="x" data-act="closefull" aria-label="Fechar">×</button></div>
@@ -327,7 +338,7 @@ function openPublish() {
       closeFull();
       if (post.visibility !== 'publica' && engine.scope !== 'pessoal') { toast('Publicada. Ela está no Meu Universo, visível só para você.'); refreshHome(); return; }
       engine.insert(post); select(post.id); space.redrawAll(); toast('Publicada. Use Criar conexão para ligá-la a outras ideias.'); refreshHome();
-    } catch (err) { go.disabled = false; go.textContent = 'Publicar'; toast(err.message || 'Não foi possível publicar.'); }
+    } catch (err) { go.disabled = false; go.textContent = 'Publicar'; fail(err, 'Não foi possível publicar.'); }
   };
   $('pub-title').focus();
 }
@@ -336,12 +347,13 @@ $('btn-publish').onclick = openPublish;
 /* ---------- perfil e cidade ---------- */
 function openScreen(kind, arg) {
   if (ui.screen) return;
+  if (kind === 'chat' && needAccount('Crie sua conta para conversar e criar grupos.')) return;
   stopPlayer(); closeFull(); cancelLink(); persist();
   const from = ui.home ? 'home' : 'hud';
   $('home').hidden = true; $('hud').hidden = true; $('space').style.visibility = 'hidden';
   const back = () => { ui.screen = null; $('space').style.visibility = ''; if (from === 'home') { $('home').hidden = false; } else $('hud').hidden = false; refreshHome(); };
   if (kind === 'profile') {
-    ui.screen = new ProfileScreen({ api, toast, onClose: back, onSaved: () => { space.redrawAll(); refreshHome(); } });
+    ui.screen = new ProfileScreen({ api, toast, auth, onClose: back, onSaved: () => { space.redrawAll(); refreshHome(); } });
   } else if (kind === 'chat') {
     ui.screen = new ChatScreen({ api, toast, mobile, onClose: back, onUnread: setUnread });
   } else {
@@ -352,7 +364,7 @@ function openScreen(kind, arg) {
 let unread = 0;
 function setUnread(n) { unread = n; for (const b of document.querySelectorAll('.unread')) { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; } }
 function watchMessages() {
-  if (!api.chat) { $('btn-chat').hidden = true; return; }
+  if (!api.chat || !api.member) { $('btn-chat').hidden = true; return; }
   api.chat.list().then(l => setUnread(l.reduce((a, c) => a + (c.unread || 0), 0))).catch(() => {});
   api.chat.subscribe((m) => {
     if (m.sender_id === api.me || !m.sender_id) return;
@@ -367,6 +379,7 @@ $('btn-chat').onclick = () => openScreen('chat');
 $('door-chat').onclick = () => openScreen('chat');
 $('door-city').onclick = () => openScreen('city');
 $('door-profile').onclick = () => openScreen('profile');
+$('door-auth').onclick = () => auth && auth.open('signin');
 
 /* ---------- caminho, busca, avisos ---------- */
 function renderTrail() {
@@ -439,7 +452,12 @@ addEventListener('pagehide', persist);
 (async function boot() {
   try { api = await connectSupabase(SUPABASE_URL, SUPABASE_KEY); engine.api = api; }
   catch (err) { console.info('Modo demonstração:', err.message); document.querySelector('.sim').textContent = 'Modo demonstração · dados simulados'; }
-  if (api.live) document.querySelector('.sim').textContent = api.canWrite ? 'Conectado · suas ações ficam salvas' : 'Conectado · somente leitura';
+  if (api.live) document.querySelector('.sim').textContent = !api.canWrite ? 'Conectado · somente leitura' : api.member ? 'Conectado · suas ações ficam salvas' : 'Você está como visitante';
+  if (api.account) {
+    auth = createAuth({ api, toast });
+    $('door-auth').hidden = api.member;
+    auth.boot(() => refreshHome());
+  }
   ui.last = readStored();
   if (api.live) { const mine = ui.last && ui.last.live === SUPABASE_URL ? ui.last : null; ui.last = mine || await api.loadSession().catch(() => null); }
   else if (ui.last && ui.last.live) ui.last = null;
