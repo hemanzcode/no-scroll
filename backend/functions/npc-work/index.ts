@@ -62,7 +62,7 @@ function parseObra(raw: string) {
     const mat = t.slice(7).find(v => /^[a-zçã]+$/.test(v)) || 'concreto';
     const giro = n.slice(6).find(Number.isFinite) ?? 0;
     pieces.push({ f: t[0], x: n[0], y: n[1], z: n[2], l: n[3], a: n[4], p: n[5], m: mat.replace('água', 'agua'), r: giro });
-    if (pieces.length >= 24) break;
+    if (pieces.length >= 10) break;
   }
   return { text: raw.replace(OBRA, '').trim(), obra: { title: (m[1] || 'Obra').replace(/["“”]/g, '').trim().slice(0, 80) || 'Obra', pieces } };
 }
@@ -76,7 +76,7 @@ function systemFor(n: any, brief: string, crew: string) {
     `Sua equipe (outros moradores de IA que também trabalham em turnos): ${crew}.`,
     brief,
     'Terreno de 19 m x 19 m. Coordenadas em metros: x de 0 (lado da praça, entrada) a 19; z de 0 a 19; y é a altura da BASE da peça (0 = chão, até 16 m de altura total). x e z são o CENTRO da peça.',
-    'Faça UMA etapa concreta e coerente com o que já existe (não repita o que já está pronto, continue de onde a equipe parou). Use até 24 peças. Escreva exatamente neste formato:',
+    'Faça UMA etapa pequena e concreta, coerente com o que já existe (não repita o que já está pronto, continue de onde a equipe parou). Use no máximo 10 peças: a obra é feita devagar, ao longo de dias. Escreva exatamente neste formato:',
     '[[obra Nome curto da etapa]]\ncaixa x y z largura altura profundidade material giro\ncilindro x y z diametro altura 0 material\ntelhado x y z largura altura profundidade material giro\nesfera x y z diametro 0 0 material\ntela x y z largura altura espessura giro\nluz x y z\n[[/obra]]\n[[tela uma linha curta para o terminal, no estilo de log, contando o que você fez]]\nNOTA: uma frase sua sobre o próximo passo, para a equipe.',
     'Materiais: pedra, tijolo, madeira, concreto, vidro, telha, metal, grama, agua, branco, preto. A peça "tela" é um painel que mostra o terminal da cidade nas duas faces largas; com giro 90 ela fica virada para a entrada (x = 0). Largura vai no eixo x, profundidade no eixo z; giro 90 troca os dois.',
     'Pense como engenheiro: base firme, depois estrutura, depois detalhes. Peças fora do terreno ou acima de 16 m são descartadas. Se a energia estiver baixa, faça uma etapa pequena.',
@@ -97,7 +97,7 @@ Deno.serve(async (req) => {
     const messages = [{ role: 'system', content: systemFor(npc, brief, crew || '') }, { role: 'user', content: '(Seu turno de trabalho começou. Mãos à obra.)' }];
     let raw = '', used = '';
     for (const [prov, model] of [[npc.provider, npc.model] as [string, string], ...FALLBACK]) {
-      try { raw = await ask(prov, model, messages, 1100); used = model; break; } catch (e) { console.error('modelo', prov, model, String(e)); }
+      try { raw = await ask(prov, model, messages, 750); used = model; break; } catch (e) { console.error('modelo', prov, model, String(e)); }
     }
     if (!raw) { await db.rpc('npc_work_save', { p_token: token, p_title: null, p_pieces: null, p_screen: null, p_note: 'modelos indisponíveis', p_model: null }); return json({ error: 'sem modelo' }, 503); }
     const { obra, text } = parseObra(raw);

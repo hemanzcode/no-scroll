@@ -18,9 +18,9 @@ grant execute on function public.save_city_pos(numeric, numeric, numeric), publi
 -- ---------- 1) energia ----------
 create table if not exists public.city_energy (
   id int primary key default 1 check (id = 1),
-  amount numeric not null default 300,
-  cap numeric not null default 400,
-  regen_per_hour numeric not null default 45,
+  amount numeric not null default 150,
+  cap numeric not null default 250,
+  regen_per_hour numeric not null default 15,
   updated_at timestamptz not null default now()
 );
 insert into public.city_energy (id) values (1) on conflict (id) do nothing;
@@ -42,7 +42,7 @@ declare now_amt numeric;
 begin
   select city_energy_now() into now_amt;
   perform 1 from city_energy where id = 1 for update;
-  if now_amt < p_cost then raise exception 'Sem energia: a central tem % kWh e essa obra precisa de %. Ela recarrega sozinha (45 kWh por hora).', floor(now_amt), p_cost; end if;
+  if now_amt < p_cost then raise exception 'Sem energia: a central tem % kWh e essa obra precisa de %. Ela recarrega sozinha (15 kWh por hora).', floor(now_amt), p_cost; end if;
   update city_energy set amount = now_amt - p_cost, updated_at = now() where id = 1;
   return now_amt - p_cost;
 end $$;
@@ -189,7 +189,7 @@ create or replace function public.city_build_brief() returns text
 language sql stable security definer set search_path = public as $$
   select concat_ws(E'\n',
     (select 'PROJETO ATIVO: "' || title || '". Objetivo: ' || goal from city_projects where status = 'ativo' order by id desc limit 1),
-    'Energia na central agora: ' || (select floor(city_energy_now())) || ' kWh de ' || (select cap from city_energy where id = 1) || ' (recarrega 45 kWh por hora). Cada peça gasta 1 kWh, luz 2, tela 6.',
+    'Energia na central agora: ' || (select floor(city_energy_now())) || ' kWh de ' || (select cap from city_energy where id = 1) || ' (recarrega devagar, 15 kWh por hora: sem pressa, uma etapa de cada vez). Cada peça gasta 1 kWh, luz 2, tela 6.',
     (select 'Últimas linhas da tela: ' || string_agg(body, ' | ' order by id) from (select * from city_screen order by id desc limit 5) s),
     (select case when count(*) = 0 then 'O terreno ainda está vazio: só chão de terra, cerca e as pilhas de material.'
        else 'Já existe no terreno (' || sum(n) || ' peças): ' || string_agg(line, '; ' order by bid) end
@@ -221,7 +221,7 @@ declare proj city_projects; who uuid; tok uuid;
 begin
   select * into proj from city_projects where status = 'ativo' order by id desc limit 1;
   if proj.id is null then return null; end if;
-  if city_energy_now() < 15 then perform log_city('canteiro', 'Sem energia para trabalhar agora; a central está recarregando.'); return null; end if;
+  if city_energy_now() < 12 then perform log_city('canteiro', 'Sem energia para trabalhar agora; a central está recarregando.'); return null; end if;
   -- quem trabalhou há mais tempo (ou nunca) pega a vez
   select m.profile_id into who from npc_minds m
     left join lateral (select max(created_at) last_at from npc_work_jobs j where j.npc_id = m.profile_id) w on true
@@ -264,15 +264,16 @@ begin
 end $$;
 grant execute on function public.npc_work_job(uuid), public.npc_work_save(uuid, text, jsonb, text, text, text) to anon, authenticated;
 
--- relógio da cidade: conversas entre moradores em :00 e :30, trabalho autônomo em :15 e :45
+-- relógio da cidade, no modo econômico:
+-- conversa entre moradores 1 vez por hora (:00) e um turno de trabalho a cada 2 horas (:30 das horas pares)
 create or replace function public.city_tick() returns void
 language plpgsql security definer set search_path = public as $$
-declare mi int := extract(minute from now())::int;
+declare mi int := extract(minute from now())::int; hr int := extract(hour from now())::int;
 begin
   begin perform publish_npc_sessions(); exception when others then perform log_city('erro', 'publicar conversas: ' || sqlerrm); end;
-  if mi < 15 or mi between 30 and 44 then
+  if mi < 15 then
     begin perform start_npc_dialogue(); exception when others then perform log_city('erro', 'iniciar conversa entre moradores: ' || sqlerrm); end;
-  else
+  elsif mi between 30 and 44 and hr % 2 = 0 then
     begin perform start_npc_work(); exception when others then perform log_city('erro', 'trabalho autônomo: ' || sqlerrm); end;
   end if;
   begin perform city_snapshot(); exception when others then perform log_city('erro', 'snapshot: ' || sqlerrm); end;

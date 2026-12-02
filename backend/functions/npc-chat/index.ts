@@ -115,7 +115,7 @@ function parseObra(raw: string) {
     const mat = t.slice(7).find(v => /^[a-zçã]+$/.test(v)) || 'concreto';
     const giro = n.slice(6).find(Number.isFinite) ?? 0;
     pieces.push({ f: t[0], x: n[0], y: n[1], z: n[2], l: n[3], a: n[4], p: n[5], m: mat.replace('água', 'agua'), r: giro });
-    if (pieces.length >= 24) break;
+    if (pieces.length >= 12) break;
   }
   return { text: raw.replace(OBRA, '').trim(), obra: { title: (m[1] || 'Obra').replace(/["“”]/g, '').trim().slice(0, 80) || 'Obra', pieces } };
 }
@@ -129,7 +129,7 @@ function buildGuide(brief: string, atLot: boolean, me: string) {
     atLot ? `Agora você e ${me} estão NO terreno, então pode construir já.` : `Agora vocês NÃO estão no terreno (fica no quarteirão logo a leste da praça). Para construir, chame a turma para ir até lá; não escreva obra agora.`,
     brief,
     'Coordenadas do terreno em metros: x de 0 (lado da praça, entrada) a 19; z de 0 a 19; y é a altura da BASE da peça (0 = chão, até 16 m de altura total). x e z são o CENTRO da peça.',
-    'Para construir, escreva depois da sua fala um bloco exatamente assim (até 24 linhas, números com ponto):',
+    'Para construir, escreva depois da sua fala um bloco exatamente assim (até 12 linhas, números com ponto; sem pressa, a obra leva dias):',
     '[[obra Nome curto da obra]]\ncaixa x y z largura altura profundidade material giro\ncilindro x y z diametro altura 0 material\ntelhado x y z largura altura profundidade material giro\nesfera x y z diametro 0 0 material\ntela x y z largura altura espessura giro\nluz x y z\n[[/obra]]',
     'Largura vai no eixo x, profundidade no eixo z (giro 90 troca os dois). Materiais: pedra, tijolo, madeira, concreto, vidro, telha, metal, grama, agua, branco, preto. A peça "tela" mostra o terminal da cidade; com giro 90 fica virada para a entrada.',
     'Para escrever no terminal da tela: [[tela sua linha]]. Se a pessoa propõe algo novo para construir, registre como projeto: [[projeto Nome | objetivo em uma frase]].',
@@ -155,7 +155,7 @@ async function groupTurn(db: any, body: any) {
   let guide = '';
   if (talkBuild) { const b = await db.rpc('city_build_brief'); guide = buildGuide(b.error ? '' : String(b.data || ''), atLot, c.me.display_name); }
   const say = async (m: any, others: any[], invitedBy?: string) => {
-    const r = await speakAs(m, groupMessages(groupSystem(c, m, others, following.has(m.id), invitedBy, guide), m.id, lines), guide ? 900 : 320);
+    const r = await speakAs(m, groupMessages(groupSystem(c, m, others, following.has(m.id), invitedBy, guide), m.id, lines), guide ? 700 : 300);
     if (!r) { replies.push({ npc: m.id, name: m.display_name, error: `${m.display_name} está distraído agora.` }); return null; }
     const parsed = guide ? parseObra(r.raw) : { text: r.raw, obra: null as any };
     let { text, action, target } = splitAction(parsed.text.slice(0, 1400));
