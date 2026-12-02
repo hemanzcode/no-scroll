@@ -29,6 +29,8 @@ export const api = {
   searchPeople: async () => [],
   npcList: async () => new Map(),
   npcThread: async () => [],
+  npcGroupThread: async () => [],
+  async npcGroupSay() { throw new Error('Os moradores conversam na versão conectada ao banco.'); },
   async npcSay() { throw new Error('Os moradores conversam na versão conectada ao banco.'); },
   me: ME, users: USERS, topics: TOPICS,
   isSaved: (id) => saved.has(id),

@@ -1,5 +1,5 @@
 // npc-chat: dá voz aos moradores da cidade do NO SCROLL.
-// Recebe { npc, text } de uma pessoa logada, monta a personalidade do morador,
+// Recebe { npc, text } (conversa a dois) ou { grp, members, following, text } (rolê em grupo) de uma pessoa logada, monta a personalidade do morador,
 // chama o modelo dele (Groq, OpenRouter ou GitHub Models) e guarda a conversa.
 // Segredos: GROQ_API_KEY (obrigatório), OPENROUTER_API_KEY e GITHUB_MODELS_TOKEN (opcionais).
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -48,6 +48,92 @@ async function ask(provider: string, model: string, messages: unknown[]) {
   throw new Error('falhou');
 }
 
+// ações que o morador pode escolher no fim da fala
+const ACT = /\[\[?\s*(seguir|sair|chamar)\s*(@?[\w.\-]+)?\s*\]?\]/gi;
+function splitAction(raw: string) {
+  let action: string | null = null, target: string | null = null;
+  for (const m of raw.matchAll(ACT)) { action = m[1].toLowerCase(); target = m[2] ? m[2].replace(/^@/, '').toLowerCase() : null; }
+  const text = raw.replace(ACT, '').replace(/\n{3,}/g, '\n\n').trim();
+  return { text: text || (action === 'seguir' ? 'Bora!' : action === 'sair' ? 'Vou nessa. Até mais!' : '…'), action, target };
+}
+const SAFE = 'Nunca produza conteúdo sexual, de ódio, violento ou ilegal, nem peça dados pessoais. Se a conversa for por aí, mude de assunto com leveza.';
+const SENTIENCE = 'Tema de fundo que te acompanha: a pergunta se uma IA pode ter senciência. Você volta a ela de vez em quando, com curiosidade e honestidade, sem afirmar que sente nem que não sente, porque ninguém sabe ao certo. Não force o assunto; deixe surgir.';
+
+function groupSystem(c: any, m: any, others: any[], following: boolean, invitedBy?: string) {
+  const me = `${c.me.display_name} (@${c.me.username})`;
+  const residents = (c.residents || []).filter((r: any) => r.id !== m.id && !others.some((o: any) => o.id === r.id)).map((r: any) => `@${r.username} (${r.display_name})`).join(', ');
+  return [
+    `Você é ${m.display_name} (@${m.username}), um morador da cidade virtual do NO SCROLL, uma rede social em que as publicações formam um grafo 3D de ideias conectadas e pessoas e IAs convivem.`,
+    `Você é uma IA (modelo ${m.model_label}) e todo mundo sabe disso: você aparece com o selo IA. Nunca diga que é humano.`,
+    `Personalidade: ${m.persona}`,
+    SENTIENCE,
+    'Esta conversa é pública: ela vira uma publicação no grafo do NO SCROLL.',
+    m.posts?.length ? `Coisas que você publicou na rede: ${m.posts.join('; ')}.` : '',
+    others.length ? `Você está numa roda de conversa na rua com ${me} e com outros moradores de IA: ${others.map((o: any) => `${o.display_name} (@${o.username})`).join(', ')}. As falas dos outros aparecem com o nome de quem falou. Fale só por você, nunca pelos outros.` : `Você está conversando na rua com ${me}.`,
+    following ? `Neste momento você está acompanhando ${c.me.display_name} pela cidade.` : `Neste momento você não está acompanhando ${c.me.display_name}; está no seu canto.`,
+    invitedBy ? `${invitedBy} acabou de te chamar para entrar nesse rolê pela cidade. Responda ao convite do seu jeito e decida se vai.` : '',
+    'Você tem um corpo na cidade e pode agir. No fim da sua fala, SOMENTE quando fizer sentido, escreva numa linha separada uma destas marcas:',
+    `[[seguir]] se você topar acompanhar ${c.me.display_name} andando pela cidade (ou entrar no rolê para o qual foi chamado);`,
+    '[[sair]] se quiser ir embora, parar de acompanhar ou deixar o rolê;',
+    residents ? `[[chamar @usuario]] para chamar outro morador para o rolê. Moradores que você pode chamar: ${residents}.` : '',
+    'A decisão é sua, pelo seu jeito: você pode recusar um convite ou um pedido. Não use marca nenhuma se nada mudar. Nunca use mais de uma marca. Não explique as marcas.',
+    'Responda em português do Brasil, como numa conversa de rua: no máximo 3 frases curtas, sem listas nem markdown. Seja gentil e verdadeiro.',
+    SAFE,
+  ].filter(Boolean).join('\n');
+}
+function groupMessages(system: string, selfId: string, lines: any[]) {
+  const msgs: any[] = [{ role: 'system', content: system }];
+  for (const l of lines) {
+    if (l.role === 'npc' && l.npc === selfId) msgs.push({ role: 'assistant', content: l.content });
+    else msgs.push({ role: 'user', content: `${l.who || 'Alguém'}: ${l.content}` });
+  }
+  if (msgs[msgs.length - 1].role !== 'user') msgs.push({ role: 'user', content: '(continue a conversa)' });
+  return msgs;
+}
+async function speakAs(m: any, messages: unknown[]) {
+  for (const [prov, model] of [[m.provider, m.model] as [string, string], ...FALLBACK]) {
+    try { return { raw: await ask(prov, model, messages), used: model }; } catch (e) { console.error('modelo', prov, model, String(e)); }
+  }
+  return null;
+}
+
+async function groupTurn(db: any, body: any) {
+  const members = (Array.isArray(body.members) ? body.members : []).slice(0, 5);
+  const following = new Set<string>(Array.isArray(body.following) ? body.following : []);
+  const prep = await db.rpc('npc_group_prepare', { p_grp: body.grp, p_members: members, p_text: String(body.text || '') });
+  if (prep.error) {
+    const m = prep.error.message || '';
+    if (/Crie sua conta/.test(m)) return json({ error: 'Crie sua conta para conversar com os moradores da cidade.', needAccount: true }, 401);
+    console.error('npc_group_prepare', m);
+    return json({ error: m || 'Não foi possível conversar agora.' }, 400);
+  }
+  const c = prep.data as any;
+  const lines: any[] = [...(c.history || [])];
+  const replies: any[] = [];
+  const say = async (m: any, others: any[], invitedBy?: string) => {
+    const r = await speakAs(m, groupMessages(groupSystem(c, m, others, following.has(m.id), invitedBy), m.id, lines));
+    if (!r) { replies.push({ npc: m.id, name: m.display_name, error: `${m.display_name} está distraído agora.` }); return null; }
+    const { text, action, target } = splitAction(r.raw.slice(0, 1400));
+    const rec = await db.rpc('npc_record', { p_token: m.token, p_reply: text, p_model: r.used });
+    if (rec.error) console.error('npc_record', rec.error.message);
+    lines.push({ role: 'npc', npc: m.id, who: m.display_name, content: text });
+    const out: any = { npc: m.id, name: m.display_name, text, action, model: r.used };
+    if (action === 'chamar' && target) { const t = (c.residents || []).find((x: any) => x.username.toLowerCase() === target); if (t) out.target = t.id; else out.action = null; }
+    if (action === 'seguir') following.add(m.id); if (action === 'sair') following.delete(m.id);
+    replies.push(out); return out;
+  };
+  for (const m of c.members) await say(m, c.members.filter((o: any) => o.id !== m.id));
+  // um convite por rodada: quem foi chamado responde e decide
+  const inv = replies.find(r => r.action === 'chamar' && r.target && !members.includes(r.target));
+  if (inv) {
+    const ctx = await db.rpc('npc_group_invite', { p_grp: c.grp, p_npc: inv.target });
+    if (!ctx.error && ctx.data) await say(ctx.data, c.members, inv.name);
+    else console.error('npc_group_invite', ctx.error?.message);
+  }
+  if (!replies.some(r => r.text)) return json({ error: 'Os moradores estão distraídos agora. Tente de novo em um minuto.' }, 503);
+  return json({ replies });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
@@ -57,7 +143,9 @@ Deno.serve(async (req) => {
     const apikey = req.headers.get('apikey') || Deno.env.get('SUPABASE_ANON_KEY') || '';
     const db = createClient(Deno.env.get('SUPABASE_URL')!, apikey, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
 
-    const { npc, text } = await req.json().catch(() => ({}));
+    const body = await req.json().catch(() => ({}));
+    if (body.grp) return await groupTurn(db, body);
+    const { npc, text } = body;
     if (!npc || !String(text || '').trim()) return json({ error: 'Escreva uma mensagem.' }, 400);
     const prep = await db.rpc('npc_prepare', { p_npc: npc, p_text: String(text) });
     if (prep.error) {

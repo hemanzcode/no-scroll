@@ -26,6 +26,7 @@ export class City {
     this.onMessage = onMessage; this.api = api; this.meId = me; this.toast = toast; this.onClose = onClose; this.onEditAvatar = onEditAvatar; this.mobile = mobile;
     this.keys = new Set(); this.joy = { x: 0, y: 0 }; this.walkers = []; this.byId = new Map(); this.buildings = [];
     this.cam = { yaw: 0, pitch: 0.42, dist: 9 }; this.online = new Map();
+    this.role = { grp: null, following: [], last: 0 }; // rolê: moradores que decidiram te acompanhar
   }
 
   async open() {
@@ -34,6 +35,7 @@ export class City {
       <header class="scr-top city-top"><button class="btn" data-act="back">← Voltar ao universo</button><h2>Cidade</h2><span class="mono online" id="ct-online"></span><button class="btn" data-act="edit">Editar avatar</button></header>
       <p class="hint mono city-hint">${this.mobile ? 'Joystick move · arraste a tela para girar a câmera · toque num avatar para ver o perfil' : 'WASD ou setas movem · Shift corre · arraste para girar a câmera · roda dá zoom · clique num avatar para ver o perfil'}</p>
       <div class="joy" ${this.mobile ? '' : 'hidden'}><i></i></div>
+      <div class="role-chip" hidden><span></span><button class="btn" data-act="talk-role">Conversar</button><button class="btn" data-act="end-role">Encerrar</button></div>
       <aside class="pcard" hidden></aside>`;
     document.body.append(el);
     const canvas = this.canvas = el.querySelector('canvas');
@@ -171,12 +173,14 @@ export class City {
       }).catch(err => this.toast(err.message || 'Não foi possível seguir agora.')).finally(() => { t.disabled = false; });
       return;
     }
-    if (t.dataset.npc) { const nw = this.byId.get(t.dataset.npc); if (nw) nw.chatting = true; openNpcChat({ api: this.api, npc: this.cardProfile, toast: this.toast, onClose: () => { if (nw) { nw.chatting = false; nw.wait = 2 + Math.random() * 3; } }, onNeedAccount: () => this.toast('Crie sua conta para conversar com os moradores. Use Entrar na tela inicial.') }); return; }
+    if (t.dataset.npc) { this.openChat(t.dataset.npc, this.cardProfile); return; }
     if (t.dataset.msg) { const id = t.dataset.msg; this.close(); this.onMessage && this.onMessage(id); return; }
     const a = t.dataset.act;
     if (a === 'back') this.close();
     else if (a === 'edit') { this.close(); this.onEditAvatar && this.onEditAvatar(); }
     else if (a === 'close-card') this.el.querySelector('.pcard').hidden = true;
+    else if (a === 'talk-role' && this.role.following.length) { const id = this.role.following[0], w = this.byId.get(id); this.openChat(id, w && w.p); }
+    else if (a === 'end-role') { const names = this.role.following.map(id => this.byId.get(id)?.p.display_name).filter(Boolean); this.endRole(); this.toast(names.length ? `Rolê encerrado. ${names.join(', ')} ${names.length > 1 ? 'seguem' : 'segue'} o próprio caminho.` : 'Rolê encerrado.'); }
   }
 
   connect() {
@@ -206,6 +210,48 @@ export class City {
     if (!force && now - (this.sent || 0) < (moving ? 120 : 2000)) return;
     this.sent = now;
     this.ch.send({ type: 'broadcast', event: 'pos', payload: { id: this.player.id, x: +g.position.x.toFixed(2), z: +g.position.z.toFixed(2), ry: +g.rotation.y.toFixed(2), m: moving } }).catch?.(() => {});
+  }
+
+  // ---------- rolê: moradores que te acompanham e conversam em roda ----------
+  openChat(id, prof) {
+    const nw = this.byId.get(id); if (!prof && nw) prof = nw.p; if (!prof) return;
+    const R = this.role, uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)));
+    const grp = R.following.length ? R.grp : uuid();
+    const members = () => [...new Set([id, ...R.following])].slice(0, 5); // quem você chamou + quem está no rolê
+    const setChat = (on) => { for (const x of new Set([id, ...R.following])) { const w = this.byId.get(x); if (w) w.chatting = on; } };
+    setChat(true);
+    const group = {
+      grp, members, following: () => [...R.following],
+      name: (x) => this.byId.get(x)?.p.display_name || 'Morador',
+      apply: (r) => {
+        const w = this.byId.get(r.npc), nm = r.name; R.last = performance.now();
+        if (r.action === 'seguir' && !R.following.includes(r.npc)) {
+          if (R.following.length >= 5) return `${nm} quis vir, mas o rolê já tem 5 moradores.`;
+          if (!R.following.length) R.grp = grp;
+          R.following.push(r.npc); if (w) { w.follow = true; w.chatting = true; w.talkWith = null; } this.updateRole();
+          return r.npc === id || R.following.length === 1 ? `${nm} está te acompanhando.` : `${nm} entrou no rolê.`;
+        }
+        if (r.action === 'sair' && R.following.includes(r.npc)) {
+          R.following = R.following.filter(x => x !== r.npc); if (w) { w.follow = false; w.chatting = r.npc === id; w.wait = 2; } this.updateRole();
+          return `${nm} saiu do rolê.`;
+        }
+        if (r.action === 'chamar' && r.target) return `${nm} chamou ${this.byId.get(r.target)?.p.display_name || 'outro morador'}.`;
+        return null;
+      },
+    };
+    R.last = performance.now();
+    openNpcChat({ api: this.api, npc: prof, toast: this.toast, group,
+      onNeedAccount: () => this.toast('Crie sua conta para conversar com os moradores. Use Entrar na tela inicial.'),
+      onClose: () => { setChat(false); for (const x of R.following) { const w = this.byId.get(x); if (w) w.chatting = false; } if (nw && !R.following.includes(id)) nw.wait = 2 + Math.random() * 3; } });
+  }
+  updateRole() {
+    const chip = this.el && this.el.querySelector('.role-chip'); if (!chip) return;
+    const names = this.role.following.map(id => this.byId.get(id)?.p.display_name.split(' ')[0]).filter(Boolean);
+    chip.hidden = !names.length; chip.querySelector('span').textContent = `No rolê: ${names.join(', ')}`;
+  }
+  endRole() {
+    for (const id of this.role.following) { const w = this.byId.get(id); if (w) { w.follow = false; w.chatting = false; w.wait = 1 + Math.random() * 2; } }
+    this.role = { grp: null, following: [], last: 0 }; this.updateRole();
   }
   updateOnline() {
     const n = this.online.size, el = this.el && this.el.querySelector('#ct-online'); if (!el) return;
@@ -240,11 +286,30 @@ export class City {
     const cp = this.camera.position, far = this.mobile ? 70 : 100, now = performance.now();
     const avoid = [pl.g.position]; for (const w of this.walkers) if (!w.mine && w.g.visible) avoid.push(w.g.position);
     this.world.update(dt, pl.g.position, avoid);
+    if (this.role.following.length && now - this.role.last > 30 * 60 * 1000 && !document.querySelector('.npc-chat')) { this.endRole(); this.toast('O rolê acabou: ninguém conversou por meia hora.'); }
     const pc = this.el.querySelector('.pcard'), cardW = pc && !pc.hidden ? this.cardW : null;
     for (const w of this.walkers) {
       if (w.mine) continue;
       const g = w.g, vis = g.position.distanceTo(cp) < far; g.visible = vis;
       if (w.mode === 'remote' && now - w.seen > 6000) { w.mode = 'npc'; w.node = [2, 2]; this.pickTarget(w); }
+      if (w.follow && w.mode === 'npc') {
+        // no rolê: anda junto, um pouco atrás de você
+        const idx = this.role.following.indexOf(w.id), n = this.role.following.length;
+        const a = pl.g.rotation.y + Math.PI + (idx - (n - 1) / 2) * 0.7, dist = 1.5 + (idx % 2) * 0.5;
+        const tgt = new THREE.Vector3(pl.g.position.x + Math.sin(a) * dist, 0.19, pl.g.position.z + Math.cos(a) * dist);
+        const to = tgt.sub(g.position); to.y = 0; const d = to.length();
+        if (d > 35) { g.position.set(pl.g.position.x + Math.sin(a) * 6, 0.19, pl.g.position.z + Math.cos(a) * 6); w.speed = 0; }
+        else if (d > 0.45 && (!w.chatting || d > 3)) {
+          const sp = Math.min(6.4, Math.max(1.2, d * 1.6)), step = Math.min(d, sp * dt), before = g.position.clone(); to.multiplyScalar(1 / d); g.position.addScaledVector(to, step); this.collide(g.position, 0.3);
+          // travou num prédio ou no monumento: contorna pelo lado; se continuar preso, aparece perto de você
+          if (g.position.distanceTo(before) < step * 0.35) { g.position.copy(before).addScaledVector(new THREE.Vector3(to.z, 0, -to.x).multiplyScalar(w.side || (w.side = Math.random() < 0.5 ? 1 : -1)), step); this.collide(g.position, 0.3); w.stuck = (w.stuck || 0) + dt; } else w.stuck = 0;
+          if (w.stuck > 2.5) { g.position.set(pl.g.position.x + Math.sin(a) * dist, 0.19, pl.g.position.z + Math.cos(a) * dist); w.stuck = 0; w.side = -w.side; }
+          const want = Math.atan2(to.x, to.z); let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 8);
+          w.speed = sp > 4 ? 1 : Math.min(0.85, 0.3 + sp / 4);
+        } else { w.speed = 0; if (pl.speed === 0 || w.chatting) this.face(g, pl.g.position, dt); }
+        if (vis) w.av.update(dt, w.speed);
+        continue;
+      }
       if (w.ai && w.mode === 'npc') {
         // conversando: fica parado e vira para quem está falando
         const dp = pl.g.position.distanceTo(g.position), withMe = w.chatting || cardW === w || (dp < 2.6 && pl.speed === 0 && w.metMe);
@@ -253,7 +318,7 @@ export class City {
         else if (w.talkWith) { if ((w.talkT -= dt) <= 0 || w.talkWith.talkWith !== w) { w.talkWith = null; w.wait = 0; } else { w.wait = Math.max(w.wait, 0.5); this.face(g, w.talkWith.g.position, dt); } }
         else if (w.wait <= 0 && !(w.talkCool > 0)) {
           // cruzou com outro morador de IA: param para conversar um pouco
-          for (const o of this.walkers) if (o !== w && o.ai && o.mode === 'npc' && !o.talkWith && !o.chatting && o.g.position.distanceTo(g.position) < 1.8 && !(o.talkCool > 0)) {
+          for (const o of this.walkers) if (o !== w && o.ai && !o.follow && o.mode === 'npc' && !o.talkWith && !o.chatting && o.g.position.distanceTo(g.position) < 1.8 && !(o.talkCool > 0)) {
             if (Math.random() < 0.5) { const t = 8 + Math.random() * 10; w.talkWith = o; o.talkWith = w; w.talkT = o.talkT = t; w.wait = o.wait = t; }
             w.talkCool = o.talkCool = 40; break;
           }

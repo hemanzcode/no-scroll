@@ -160,9 +160,12 @@ export async function connectSupabase(url, key, wait = 6000) {
       return this.npcs;
     },
     npcThread: async (id) => (me ? ok(await sb.rpc('npc_thread', { p_npc: id })) : []) || [],
-    async npcSay(id, text) {
+    npcGroupThread: async (grp) => (me ? ok(await sb.rpc('npc_group_thread', { p_grp: grp })) : []) || [],
+    // rolê: { grp, members, following, text } → { replies: [{ npc, name, text, action, target }] }
+    npcGroupSay(body) { return this.npcSay(null, null, body); },
+    async npcSay(id, text, group) {
       if (account && account.visitor) throw accountError('Crie sua conta para conversar com os moradores da cidade.');
-      const { data, error } = await sb.functions.invoke('npc-chat', { body: { npc: id, text } });
+      const { data, error } = await sb.functions.invoke('npc-chat', { body: group || { npc: id, text } });
       if (error) {
         let msg = 'Não foi possível conversar agora.', need = false;
         try { const b = await error.context.json(); msg = b.error || msg; need = !!b.needAccount; } catch (e) {}
