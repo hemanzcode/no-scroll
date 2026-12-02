@@ -87,3 +87,6 @@ select u.id, 'groq', s.model, s.persona from upd u join seed s on s.username = u
 on conflict (profile_id) do update set model = excluded.model, persona = excluded.persona, active = true;
 
 notify pgrst, 'reload schema';
+
+-- 02/12/2026: a conta grátis do Groq só libera GPT-OSS 120B, GPT-OSS 20B e Qwen 3.8 27B;
+-- os moradores foram redistribuídos entre esses três (ver histórico do npc_minds).

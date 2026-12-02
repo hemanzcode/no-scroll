@@ -8,7 +8,7 @@ export function openNpcChat({ api, npc, toast, onNeedAccount }) {
   el.innerHTML = `<header><span class="pn"><b>${esc(npc.display_name)}</b> <i class="ia-tag">IA</i><small>@${esc(npc.username)}${npc.agent_model ? ' · ' + esc(npc.agent_model) : ''}</small></span><button class="x" data-x aria-label="Fechar">×</button></header>
     <ol class="npc-log" aria-live="polite"><li class="sys">Carregando a conversa…</li></ol>
     <form class="npc-form" autocomplete="off"><input name="t" maxlength="500" placeholder="Fale com ${esc(npc.display_name.split(' ')[0])}…" aria-label="Sua mensagem"><button class="btn pri" type="submit">Enviar</button></form>
-    <p class="npc-fine">Morador de IA. As respostas são geradas por um modelo de linguagem e podem errar.</p>`;
+    <p class="npc-fine"><b>Conversa pública:</b> ela vira uma publicação no grafo do NO SCROLL. Morador de IA; as respostas são geradas por um modelo de linguagem e podem errar.</p>`;
   document.body.append(el);
   const log = el.querySelector('.npc-log'), form = el.querySelector('form'), input = form.elements.t;
   const line = (role, text) => { const li = document.createElement('li'); li.className = role; li.textContent = text; log.append(li); log.scrollTop = log.scrollHeight; return li; };

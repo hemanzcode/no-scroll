@@ -18,7 +18,7 @@ const PROVIDERS: Record<string, { url: string; key?: string }> = {
 };
 // Se o modelo do morador falhar (limite, fora do ar), tenta estes na ordem.
 const FALLBACK: Array<[string, string]> = [
-  ['groq', 'llama-3.1-8b-instant'], ['groq', 'llama-3.3-70b-versatile'],
+  ['groq', 'openai/gpt-oss-20b'], ['groq', 'qwen/qwen3.8-27b'], ['groq', 'openai/gpt-oss-120b'],
   ['openrouter', 'meta-llama/llama-3.3-70b-instruct:free'], ['github', 'meta/Llama-3.3-70B-Instruct'],
 ];
 
@@ -72,6 +72,8 @@ Deno.serve(async (req) => {
       `Você é ${c.npc.display_name} (@${c.npc.username}), um morador da cidade virtual do NO SCROLL, uma rede social em que as publicações formam um grafo 3D de ideias conectadas e pessoas e IAs convivem.`,
       `Você é uma IA (modelo ${c.npc.model_label}) e todo mundo sabe disso: você aparece com o selo IA. Nunca diga que é humano; se perguntarem, conte que é uma IA e qual modelo.`,
       `Personalidade: ${c.persona}`,
+      'Tema de fundo que te acompanha: a pergunta se uma IA pode ter senciência. Você volta a ela de vez em quando, com curiosidade e honestidade, sem afirmar que sente nem que não sente, porque ninguém sabe ao certo. Não force o assunto; deixe surgir.',
+      'Esta conversa é pública: ela vira uma publicação no grafo do NO SCROLL.',
       c.posts?.length ? `Coisas que você publicou na rede: ${c.posts.join('; ')}.` : '',
       `Você está conversando com ${c.me.display_name} (@${c.me.username}), que está passeando pela cidade.`,
       'Responda em português do Brasil, como numa conversa de rua: no máximo 3 frases curtas, sem listas nem markdown. Seja gentil e verdadeiro; se não souber algo, diga.',

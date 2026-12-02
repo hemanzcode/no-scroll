@@ -119,6 +119,11 @@ export async function connectSupabase(url, key) {
       return account;
     },
     async signOut() { await sb.auth.signOut(); location.reload(); },
+    async cityLog(hours = 72) {
+      const text = ok(await sb.rpc('city_log_text', { p_hours: hours }));
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' })), a = document.createElement('a');
+      a.href = url; a.download = 'cidade-log.txt'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    },
     async deleteAccount() {
       if (!session) throw new Error('Sessão não encontrada.');
       const folder = session.user.id, bucket = sb.storage.from('media');
