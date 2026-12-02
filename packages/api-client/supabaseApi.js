@@ -32,8 +32,16 @@ export async function connectSupabase(url, key) {
   let session = (await sb.auth.getSession()).data.session;
   if (!session) { const r = await sb.auth.signInAnonymously(); session = r.error ? null : r.data.session; }
   let me = null;
+  let asked = false;
+  if (session) { try { me = ok(await sb.rpc('my_profile_id')); asked = true; } catch (e) {} }
+  // Sessão salva de um usuário que não existe mais (conta excluída em outra aba): volta a ser visitante.
+  // Só quando o banco respondeu que não há perfil; falha de rede não derruba ninguém.
+  if (session && asked && !me) {
+    await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+    const r = await sb.auth.signInAnonymously(); session = r.error ? null : r.data.session;
+    if (session) { try { me = ok(await sb.rpc('my_profile_id')); } catch (e) {} }
+  }
   if (session) {
-    try { me = ok(await sb.rpc('my_profile_id')); } catch (e) {}
     try { account = ok(await sb.rpc('my_account')); } catch (e) { account = { visitor: !!session.user.is_anonymous, providers: [] }; }
   }
   // Troca de usuário (entrar, sair, outra aba) recarrega o app inteiro: tudo depende de quem é "me".
