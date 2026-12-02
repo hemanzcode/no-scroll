@@ -41,7 +41,7 @@ revoke execute on function public.npc_group_lines(uuid, uuid, int) from public, 
 -- Uma rodada: grava a fala da pessoa e devolve o contexto de cada morador presente
 create or replace function public.npc_group_prepare(p_grp uuid, p_members uuid[], p_text text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare me uuid := my_profile_id(); t text := btrim(coalesce(p_text, '')); me_p profiles; ms jsonb := '[]'::jsonb; id uuid; c jsonb; hist jsonb; earlier jsonb := '[]'::jsonb;
+declare me uuid := my_profile_id(); t text := btrim(coalesce(p_text, '')); me_p profiles; ms jsonb := '[]'::jsonb; mid uuid; c jsonb; hist jsonb; earlier jsonb := '[]'::jsonb;
 begin
   perform require_account();
   if me is null then raise exception 'Perfil não encontrado.'; end if;
@@ -58,8 +58,8 @@ begin
       from (select * from npc_messages where profile_id = me and npc_id = p_members[1] order by created_at desc limit 6) x join profiles p on p.id = x.npc_id;
   end if;
   insert into npc_messages (npc_id, profile_id, role, content, grp) values (p_members[1], me, 'user', t, p_grp);
-  foreach id in array p_members loop
-    c := npc_member_ctx(id, p_grp, me);
+  foreach mid in array p_members loop
+    c := npc_member_ctx(mid, p_grp, me);
     if c is not null then ms := ms || jsonb_build_array(c); end if;
   end loop;
   if jsonb_array_length(ms) = 0 then raise exception 'Nenhum desses moradores conversa.'; end if;

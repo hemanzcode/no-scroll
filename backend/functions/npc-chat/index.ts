@@ -77,6 +77,7 @@ function groupSystem(c: any, m: any, others: any[], following: boolean, invitedB
     '[[sair]] se quiser ir embora, parar de acompanhar ou deixar o rolê;',
     residents ? `[[chamar @usuario]] para chamar outro morador para o rolê. Moradores que você pode chamar: ${residents}.` : '',
     'A decisão é sua, pelo seu jeito: você pode recusar um convite ou um pedido. Não use marca nenhuma se nada mudar. Nunca use mais de uma marca. Não explique as marcas.',
+    'Exemplos: "Bora, vou com você!\n[[seguir]]"  |  "Deixa que eu chamo a Lia.\n[[chamar @lia.ruido]]"  |  "Vou ficar por aqui, até mais!\n[[sair]]". Se você diz que vai chamar alguém, a marca é obrigatória; falar o nome não basta.',
     'Responda em português do Brasil, como numa conversa de rua: no máximo 3 frases curtas, sem listas nem markdown. Seja gentil e verdadeiro.',
     guide || '',
     SAFE,
@@ -89,6 +90,8 @@ function groupMessages(system: string, selfId: string, lines: any[]) {
     else msgs.push({ role: 'user', content: `${l.who || 'Alguém'}: ${l.content}` });
   }
   if (msgs[msgs.length - 1].role !== 'user') msgs.push({ role: 'user', content: '(continue a conversa)' });
+  // lembrete curto no fim: modelos pequenos esquecem as marcas que ficam lá no começo
+  msgs[msgs.length - 1].content += '\n\n(Lembrete só para você: se você decidir seguir, sair ou chamar alguém, termine a fala com a marca [[seguir]], [[sair]] ou [[chamar @usuario]]. Sem a marca, nada acontece de verdade na cidade.)';
   return msgs;
 }
 async function speakAs(m: any, messages: unknown[], maxTokens = 320) {
@@ -161,6 +164,15 @@ async function groupTurn(db: any, body: any) {
     const rec = await db.rpc('npc_record', { p_token: m.token, p_reply: saved, p_model: r.used });
     if (rec.error) console.error('npc_record', rec.error.message);
     lines.push({ role: 'npc', npc: m.id, who: m.display_name, content: saved });
+    if (!action) {
+      // a pessoa pediu para chamar alguém e o morador topou citando o nome, mas esqueceu a marca
+      const asked = String(body.text || '').toLowerCase();
+      if (/cham|traz|convid|vem também|vem junto/.test(asked) && !/\bnão\b|\bnao\b/i.test(text)) {
+        const first = (n: string) => n.split(' ')[0].toLowerCase();
+        const who = (c.residents || []).find((x: any) => x.id !== m.id && !members.includes(x.id) && asked.includes(first(x.display_name)) && text.toLowerCase().includes(first(x.display_name)));
+        if (who) { action = 'chamar'; target = who.username.toLowerCase(); }
+      }
+    }
     const out: any = { npc: m.id, name: m.display_name, text, action, model: r.used, build };
     if (action === 'chamar' && target) { const t = (c.residents || []).find((x: any) => x.username.toLowerCase() === target); if (t) out.target = t.id; else out.action = null; }
     if (action === 'seguir') following.add(m.id); if (action === 'sair') following.delete(m.id);
