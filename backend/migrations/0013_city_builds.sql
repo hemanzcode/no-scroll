@@ -22,11 +22,11 @@ revoke all on public.city_builds from anon, authenticated;
 -- confere e normaliza as peças; descarta o que não cabe
 create or replace function public.city_build_clean(p jsonb) returns jsonb
 language plpgsql immutable set search_path = public as $$
-declare it jsonb; out jsonb := '[]'::jsonb; f text; m text; x numeric; y numeric; z numeric; l numeric; a numeric; d numeric; r numeric; hx numeric; hz numeric;
+declare it jsonb; res jsonb := '[]'::jsonb; f text; m text; x numeric; y numeric; z numeric; l numeric; a numeric; d numeric; r numeric; hx numeric; hz numeric;
   shapes text[] := array['caixa','cilindro','telhado','esfera','luz'];
   mats text[] := array['pedra','tijolo','madeira','concreto','vidro','telha','metal','grama','agua','branco','preto','luz'];
 begin
-  if jsonb_typeof(p) <> 'array' then return out; end if;
+  if jsonb_typeof(p) <> 'array' then return res; end if;
   for it in select * from jsonb_array_elements(p) loop
     begin
       f := lower(it->>'f'); m := lower(coalesce(it->>'m', 'concreto'));
@@ -41,12 +41,12 @@ begin
       if l < 0.05 or a < 0.05 or d < 0.05 or l > 19 or d > 19 or a > 12 then continue; end if;
       if r in (0, 180) then hx := l / 2; hz := d / 2; elsif r in (90, 270) then hx := d / 2; hz := l / 2; else hx := sqrt(l * l + d * d) / 2; hz := hx; end if;
       if x - hx < -0.01 or x + hx > 19.01 or z - hz < -0.01 or z + hz > 19.01 or y < 0 or y + a > 12.01 then continue; end if;
-      out := out || jsonb_build_array(jsonb_build_object('f', f, 'm', m, 'x', x, 'y', y, 'z', z, 'l', l, 'a', a, 'p', d, 'r', r));
-      exit when jsonb_array_length(out) >= 24;
+      res := res || jsonb_build_array(jsonb_build_object('f', f, 'm', m, 'x', x, 'y', y, 'z', z, 'l', l, 'a', a, 'p', d, 'r', r));
+      exit when jsonb_array_length(res) >= 24;
     exception when others then continue;
     end;
   end loop;
-  return out;
+  return res;
 end $$;
 
 create or replace function public.city_build_insert(p_author uuid, p_requested uuid, p_title text, p_pieces jsonb) returns jsonb

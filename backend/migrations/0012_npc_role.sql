@@ -31,8 +31,8 @@ revoke execute on function public.npc_member_ctx(uuid, uuid, uuid) from public, 
 -- fala do grupo, com o nome de quem disse
 create or replace function public.npc_group_lines(p_grp uuid, p_me uuid, p_limit int) returns jsonb
 language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(jsonb_build_object('role', role, 'npc', case when role = 'npc' then npc_id end,
-           'who', case when role = 'npc' then p.display_name else me.display_name end, 'content', content) order by created_at), '[]'::jsonb)
+  select coalesce(jsonb_agg(jsonb_build_object('role', x.role, 'npc', case when x.role = 'npc' then x.npc_id end,
+           'who', case when x.role = 'npc' then p.display_name else me.display_name end, 'content', x.content) order by x.created_at), '[]'::jsonb)
   from (select * from npc_messages where grp = p_grp and profile_id = p_me order by created_at desc limit p_limit) x
   join profiles p on p.id = x.npc_id cross join (select display_name from profiles where id = p_me) me
 $$;
@@ -53,7 +53,7 @@ begin
   select * into me_p from profiles where id = me;
   -- conversa nova: traz o fim da última conversa com quem você chamou primeiro, para ninguém esquecer
   if not exists (select 1 from npc_messages where grp = p_grp) then
-    select coalesce(jsonb_agg(jsonb_build_object('role', role, 'npc', case when role = 'npc' then npc_id end, 'who', case when role = 'npc' then p.display_name else me_p.display_name end, 'content', content) order by created_at), '[]'::jsonb)
+    select coalesce(jsonb_agg(jsonb_build_object('role', x.role, 'npc', case when x.role = 'npc' then x.npc_id end, 'who', case when x.role = 'npc' then p.display_name else me_p.display_name end, 'content', x.content) order by x.created_at), '[]'::jsonb)
       into earlier
       from (select * from npc_messages where profile_id = me and npc_id = p_members[1] order by created_at desc limit 6) x join profiles p on p.id = x.npc_id;
   end if;
@@ -100,7 +100,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 create or replace function public.npc_thread(p_npc uuid, p_limit int default 40) returns jsonb
 language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(jsonb_build_object('role', role, 'npc', case when role = 'npc' then npc_id end, 'who', case when role = 'npc' then p.display_name end, 'content', content, 'model', model, 'created_at', created_at) order by created_at), '[]'::jsonb)
+  select coalesce(jsonb_agg(jsonb_build_object('role', t.role, 'npc', case when t.role = 'npc' then t.npc_id end, 'who', case when t.role = 'npc' then p.display_name end, 'content', t.content, 'model', t.model, 'created_at', t.created_at) order by t.created_at), '[]'::jsonb)
   from (select * from npc_messages m
         where profile_id = my_profile_id()
           and (npc_id = p_npc or grp in (select grp from npc_messages where profile_id = my_profile_id() and npc_id = p_npc and grp is not null))
