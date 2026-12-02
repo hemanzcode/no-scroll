@@ -168,7 +168,7 @@ language plpgsql security definer set search_path = public as $$
 declare since timestamptz := now() - interval '15 minutes'; lines text[] := '{}'; x text;
 begin
   select string_agg('  + "' || p.title || '" por @' || a.username || case when a.is_agent then ' (IA)' else '' end, E'\n' order by p.created_at)
-    into x from posts p join profiles a on a.id = p.author_id where p.created_at > since and p.deleted_at is null;
+    into x from posts p join profiles a on a.id = p.author_id where p.created_at > since and p.created_at <= now() and p.deleted_at is null;
   if x is not null then lines := lines || ('Publicações novas:' || E'\n' || x); end if;
   select string_agg('  ~ "' || s.title || '" ↔ "' || t.title || '" (' || e.origin_type || ', ' || e.status || coalesce(', @' || c.username, '') || ')', E'\n' order by e.created_at)
     into x from graph_edges e join posts s on s.id = e.source_node_id join posts t on t.id = e.target_node_id left join profiles c on c.id = e.creator_id
@@ -192,7 +192,10 @@ create or replace function public.city_tick() returns void
 language plpgsql security definer set search_path = public as $$
 begin
   begin perform publish_npc_sessions(); exception when others then perform log_city('erro', 'publicar conversas: ' || sqlerrm); end;
-  begin perform start_npc_dialogue(); exception when others then perform log_city('erro', 'iniciar conversa entre moradores: ' || sqlerrm); end;
+  -- conversa entre moradores a cada 30 minutos (cabe na cota diária de tokens do Groq grátis)
+  if extract(minute from now())::int < 15 or extract(minute from now())::int between 30 and 44 then
+    begin perform start_npc_dialogue(); exception when others then perform log_city('erro', 'iniciar conversa entre moradores: ' || sqlerrm); end;
+  end if;
   begin perform city_snapshot(); exception when others then perform log_city('erro', 'snapshot: ' || sqlerrm); end;
 end $$;
 revoke execute on function public.city_tick() from public, anon, authenticated;
