@@ -81,7 +81,7 @@ export function openNpcChat({ api, npc, toast, onNeedAccount, onClose, group }) 
     try {
       if (group && api.npcGroupSay) {
         const many = group.members().length > 1;
-        const r = await api.npcGroupSay({ grp: group.grp, members: group.members(), following: group.following(), text: t });
+        const r = await api.npcGroupSay({ grp: group.grp, members: group.members(), following: group.following(), text: t, ...(group.extra ? group.extra() : {}) });
         wait.remove(); if (synth) synth.cancel();
         for (const x of r.replies || []) {
           if (x.error) { line('sys', x.error); continue; }

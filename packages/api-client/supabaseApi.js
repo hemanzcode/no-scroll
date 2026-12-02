@@ -160,6 +160,9 @@ export async function connectSupabase(url, key, wait = 6000) {
       return this.npcs;
     },
     npcThread: async (id) => (me ? ok(await sb.rpc('npc_thread', { p_npc: id })) : []) || [],
+    cityBuilds: async () => ok(await sb.rpc('city_build_list')) || [],
+    async buildAdd(title, pieces) { if (account && account.visitor) throw accountError('Crie sua conta para construir.'); return ok(await sb.rpc('city_build_add', { p_title: title, p_pieces: pieces })); },
+    async buildRemove(id) { return ok(await sb.rpc('city_build_remove', { p_id: id })); },
     npcGroupThread: async (grp) => (me ? ok(await sb.rpc('npc_group_thread', { p_grp: grp })) : []) || [],
     // rolê: { grp, members, following, text } → { replies: [{ npc, name, text, action, target }] }
     npcGroupSay(body) { return this.npcSay(null, null, body); },

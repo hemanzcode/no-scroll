@@ -9,7 +9,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { buildCity, P, HALF, LINES, WALK_OFF } from './cityWorld.js';
+import { buildCity, P, HALF, LINES, WALK_OFF, LOT } from './cityWorld.js';
+import { CityBuilds, PRESETS, MATERIAL_NAMES } from './cityBuilds.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function labelSprite(text, mine) {
@@ -35,6 +36,8 @@ export class City {
       <header class="scr-top city-top"><button class="btn" data-act="back">← Voltar ao universo</button><h2>Cidade</h2><span class="mono online" id="ct-online"></span><button class="btn" data-act="edit">Editar avatar</button></header>
       <p class="hint mono city-hint">${this.mobile ? 'Joystick move · arraste a tela para girar a câmera · toque num avatar para ver o perfil' : 'WASD ou setas movem · Shift corre · arraste para girar a câmera · roda dá zoom · clique num avatar para ver o perfil'}</p>
       <div class="joy" ${this.mobile ? '' : 'hidden'}><i></i></div>
+      <button class="btn pri build-btn" data-act="build" hidden>🧱 Construir</button>
+      <aside class="build-panel" hidden></aside>
       <div class="role-chip" hidden><span></span><button class="btn" data-act="talk-role">Conversar</button><button class="btn" data-act="end-role">Encerrar</button></div>
       <aside class="pcard" hidden></aside>`;
     document.body.append(el);
@@ -46,6 +49,7 @@ export class City {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1400);
     this.world = buildCity(this.scene, r, { mobile: this.mobile }); this.buildings = this.world.colliders;
+    this.obras = new CityBuilds(this.scene, this.mobile); this.reloadBuilds(); this.buildPoll = setInterval(() => this.reloadBuilds(), 90000);
     if (!this.mobile) {
       this.composer = new EffectComposer(r); this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.5, 0.82); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
@@ -139,8 +143,9 @@ export class City {
     const b = this.canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(((x - b.left) / b.width) * 2 - 1, -((y - b.top) / b.height) * 2 + 1), this.camera);
     const objs = []; for (const w of this.walkers) if (w.g.visible) objs.push(w.g);
-    const hit = ray.intersectObjects(objs, true)[0]; const w = hit && hit.object.userData.walker;
-    if (w) this.showCard(w); else this.el.querySelector('.pcard').hidden = true;
+    if (this.obras) objs.push(this.obras.group);
+    const hit = ray.intersectObjects(objs, true)[0]; const w = hit && hit.object.userData.walker, ob = hit && hit.object.userData.build;
+    if (w) this.showCard(w); else if (ob) this.showBuild(ob); else this.el.querySelector('.pcard').hidden = true;
   }
   async showCard(w) {
     const card = this.el.querySelector('.pcard'); this.cardW = w;
@@ -179,6 +184,11 @@ export class City {
     if (a === 'back') this.close();
     else if (a === 'edit') { this.close(); this.onEditAvatar && this.onEditAvatar(); }
     else if (a === 'close-card') this.el.querySelector('.pcard').hidden = true;
+    else if (a === 'build') this.openBuildPanel();
+    else if (a === 'build-close') this.el.querySelector('.build-panel').hidden = true;
+    else if (a === 'build-place') this.placePiece(t);
+    else if (a === 'build-undo') this.undoPiece(t);
+    else if (a === 'build-remove') this.removeBuild(+t.dataset.id, t);
     else if (a === 'talk-role' && this.role.following.length) { const id = this.role.following[0], w = this.byId.get(id); this.openChat(id, w && w.p); }
     else if (a === 'end-role') { const names = this.role.following.map(id => this.byId.get(id)?.p.display_name).filter(Boolean); this.endRole(); this.toast(names.length ? `Rolê encerrado. ${names.join(', ')} ${names.length > 1 ? 'seguem' : 'segue'} o próprio caminho.` : 'Rolê encerrado.'); }
   }
@@ -188,6 +198,7 @@ export class City {
     try {
       const ch = this.ch = this.api.channel('cidade', { config: { broadcast: { self: false }, presence: { key: this.player.id } } });
       ch.on('broadcast', { event: 'pos' }, ({ payload }) => this.remote(payload));
+      ch.on('broadcast', { event: 'obra' }, () => this.reloadBuilds());
       ch.on('presence', { event: 'sync' }, () => { const st = ch.presenceState(); this.online = new Map(Object.keys(st).map(k => [k, true])); this.updateOnline(); });
       ch.on('presence', { event: 'leave' }, ({ key }) => { const w = this.byId.get(key); if (w && !w.mine) { w.mode = 'npc'; w.speed = 0; this.pickTarget(w); } });
       ch.subscribe((status) => { if (status === 'SUBSCRIBED') { ch.track({ at: Date.now() }); this.live = true; this.send(true); } });
@@ -222,9 +233,13 @@ export class City {
     setChat(true);
     const group = {
       grp, members, following: () => [...R.following],
+      extra: () => ({ at_lot: !!(this.obras && this.player && this.obras.inside(this.player.g.position, 2)) }),
       name: (x) => this.byId.get(x)?.p.display_name || 'Morador',
       apply: (r) => {
         const w = this.byId.get(r.npc), nm = r.name; R.last = performance.now();
+        let buildNote = null;
+        if (r.build) { if (r.build.error) buildNote = `${nm} tentou construir, mas: ${r.build.error}`; else { buildNote = `🧱 ${nm} construiu “${r.build.title}” (${r.build.count} ${r.build.count === 1 ? 'peça' : 'peças'}).`; this.reloadBuilds(true); } }
+        const note = (() => {
         if (r.action === 'seguir' && !R.following.includes(r.npc)) {
           if (R.following.length >= 5) return `${nm} quis vir, mas o rolê já tem 5 moradores.`;
           if (!R.following.length) R.grp = grp;
@@ -237,6 +252,8 @@ export class City {
         }
         if (r.action === 'chamar' && r.target) return `${nm} chamou ${this.byId.get(r.target)?.p.display_name || 'outro morador'}.`;
         return null;
+        })();
+        return [note, buildNote].filter(Boolean).join('\n') || null;
       },
     };
     R.last = performance.now();
@@ -253,6 +270,62 @@ export class City {
     for (const id of this.role.following) { const w = this.byId.get(id); if (w) { w.follow = false; w.chatting = false; w.wait = 1 + Math.random() * 2; } }
     this.role = { grp: null, following: [], last: 0 }; this.updateRole();
   }
+
+  // ---------- obra coletiva ----------
+  async reloadBuilds(announce) {
+    if (!this.api.cityBuilds || !this.obras) return;
+    try { this.obras.set(await this.api.cityBuilds()); const c = this.el && this.el.querySelector('.build-panel [data-count]'); if (c) c.textContent = `${this.obras.pieces()} de 800 peças no terreno`; } catch (e) { console.warn('obras', e); }
+    if (announce && this.live && this.ch) this.ch.send({ type: 'broadcast', event: 'obra', payload: {} }).catch?.(() => {});
+  }
+  showBuild(b) {
+    const card = this.el.querySelector('.pcard'); card.hidden = false;
+    const n = (b.pieces || []).length, when = new Date(b.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    card.innerHTML = `<div class="phead"><b>🧱 ${esc(b.title)}</b><button class="x" data-act="close-card" aria-label="Fechar">×</button></div>
+      <p class="sub">por ${esc(b.author)} ${b.is_agent ? '<i class="ia-tag">IA</i>' : ''} · ${n} ${n === 1 ? 'peça' : 'peças'} · ${when}</p>
+      <p class="sub">Obra coletiva no Terreno coletivo.</p>${b.can_remove ? `<div class="au-row"><button class="btn" data-act="build-remove" data-id="${b.id}">Remover esta obra</button></div>` : ''}`;
+  }
+  async removeBuild(id, btn) {
+    if (!confirm('Remover esta obra do terreno? Isso não dá para desfazer.')) return;
+    btn.disabled = true;
+    try { await this.api.buildRemove(id); this.el.querySelector('.pcard').hidden = true; this.toast('Obra removida.'); this.reloadBuilds(true); }
+    catch (e) { this.toast(e.message || 'Não foi possível remover agora.'); btn.disabled = false; }
+  }
+  openBuildPanel() {
+    if (this.api.member === false) { this.toast('Crie sua conta para construir. Use Entrar na tela inicial.'); return; }
+    const pnl = this.el.querySelector('.build-panel'), st = this.buildSt ||= { kind: 'parede', mat: 'tijolo', floor: 0 };
+    const opts = (o, cur) => Object.entries(o).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(v.label || v)}</option>`).join('');
+    pnl.innerHTML = `<div class="phead"><b>🧱 Construir</b><button class="x" data-act="build-close" aria-label="Fechar">×</button></div>
+      <p class="sub">A peça aparece à sua frente, alinhada na grade. Vire o avatar para escolher a direção.</p>
+      <label>Peça <select name="kind">${opts(PRESETS, st.kind)}</select></label>
+      <label>Material <select name="mat">${opts(MATERIAL_NAMES, st.mat)}</select></label>
+      <label>Andar <select name="floor">${opts({ 0: 'Térreo', 1: '1º andar (3 m)', 2: '2º andar (6 m)', 3: '3º andar (9 m)' }, String(st.floor))}</select></label>
+      <div class="au-row"><button class="btn pri" data-act="build-place">Colocar aqui</button><button class="btn" data-act="build-undo" ${this.myPieces && this.myPieces.length ? '' : 'disabled'}>Desfazer</button></div>
+      <p class="sub mono" data-count>${this.obras.pieces()} de 800 peças no terreno</p>`;
+    pnl.onchange = (e) => { const f = e.target.name; if (f === 'kind') { st.kind = e.target.value; const m = PRESETS[st.kind].m; if (m !== 'luz') { st.mat = m; pnl.querySelector('[name=mat]').value = m; } } if (f === 'mat') st.mat = e.target.value; if (f === 'floor') st.floor = +e.target.value; };
+    pnl.hidden = false;
+  }
+  async placePiece(btn) {
+    const st = this.buildSt, pr = PRESETS[st.kind], pl = this.player.g, yaw = pl.rotation.y;
+    const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), along = Math.abs(dir.x) > Math.abs(dir.z);
+    const dist = pr.f === 'telhado' || st.kind === 'piso' ? 2.6 : 1.6;
+    const at = this.obras.local(pl.position.clone().addScaledVector(dir, dist)), snap = (v) => Math.round(v * 2) / 2;
+    const piece = { f: pr.f, m: pr.f === 'luz' ? 'luz' : st.mat, x: snap(at.x), z: snap(at.z), y: st.floor * 3 + (pr.lift || 0), l: pr.l || 0.3, a: pr.a || 0.3, p: pr.p || 0.3, r: along && pr.f !== 'telhado' ? 90 : 0 };
+    if (pr.f === 'telhado' && along) piece.r = 90;
+    const title = `${pr.label}${pr.f === 'luz' ? '' : ' de ' + MATERIAL_NAMES[piece.m].toLowerCase()}`;
+    btn.disabled = true;
+    try {
+      const r = await this.api.buildAdd(title, [piece]);
+      (this.myPieces ||= []).push(r.id); this.reloadBuilds(true);
+      const u = this.el.querySelector('[data-act=build-undo]'); if (u) u.disabled = false;
+    } catch (e) { this.toast(e.message || 'Não foi possível construir aqui.'); }
+    finally { btn.disabled = false; }
+  }
+  async undoPiece(btn) {
+    const id = this.myPieces && this.myPieces.pop(); if (!id) return;
+    btn.disabled = true;
+    try { await this.api.buildRemove(id); this.reloadBuilds(true); } catch (e) { this.toast(e.message || 'Não foi possível desfazer.'); }
+    finally { btn.disabled = !this.myPieces.length; }
+  }
   updateOnline() {
     const n = this.online.size, el = this.el && this.el.querySelector('#ct-online'); if (!el) return;
     el.textContent = `${this.walkers.length} moradores${n > 1 ? ` · ${n} online agora` : ''}`;
@@ -261,7 +334,7 @@ export class City {
   face(g, p, dt) { const want = Math.atan2(p.x - g.position.x, p.z - g.position.z); let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 4); }
   collide(pos, rad = 0.45) {
     pos.x = Math.max(-HALF - 15, Math.min(HALF + 15, pos.x)); pos.z = Math.max(-HALF - 15, Math.min(HALF + 15, pos.z));
-    for (const b of this.buildings) {
+    for (const b of this.obras ? this.buildings.concat(this.obras.colliders) : this.buildings) {
       if (pos.x < b.x0 - rad || pos.x > b.x1 + rad || pos.z < b.z0 - rad || pos.z > b.z1 + rad) continue;
       const dl = pos.x - (b.x0 - rad), dr = (b.x1 + rad) - pos.x, dt = pos.z - (b.z0 - rad), db = (b.z1 + rad) - pos.z, m = Math.min(dl, dr, dt, db);
       if (m === dl) pos.x = b.x0 - rad; else if (m === dr) pos.x = b.x1 + rad; else if (m === dt) pos.z = b.z0 - rad; else pos.z = b.z1 + rad;
@@ -281,6 +354,7 @@ export class City {
       pl.speed = run ? 1 : 0.75 * mag + 0.25;
     } else pl.speed = 0;
     pl.av.update(dt, pl.speed); this.send();
+    if (this.obras) { const inLot = this.obras.inside(pl.g.position, 1.5) && this.player.id !== 'visitante'; if (inLot !== this.inLot) { this.inLot = inLot; this.el.querySelector('.build-btn').hidden = !inLot; if (!inLot) this.el.querySelector('.build-panel').hidden = true; else if (!this.lotHello) { this.lotHello = true; this.toast('Você chegou ao Terreno coletivo. Construa com o botão 🧱 ou chame os moradores para ajudar.'); } } }
 
     // os outros: andam sozinhos ou seguem quem está online
     const cp = this.camera.position, far = this.mobile ? 70 : 100, now = performance.now();
@@ -346,7 +420,7 @@ export class City {
   }
   resize() { const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); if (this.composer) { this.composer.setSize(w, h); this.composer.setPixelRatio(this.renderer.getPixelRatio()); } }
   close() {
-    cancelAnimationFrame(this.raf); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKey); removeEventListener('blur', this.onBlur);
+    cancelAnimationFrame(this.raf); clearInterval(this.buildPoll); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKey); removeEventListener('blur', this.onBlur);
     try { this.ch && this.ch.unsubscribe(); } catch (e) {}
     this.ro.disconnect(); this.renderer.dispose(); this.el.remove(); this.el = null; this.onClose && this.onClose();
   }

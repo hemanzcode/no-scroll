@@ -29,10 +29,10 @@ function extras(model: string) {
 }
 const clean = (s: string) => s.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/^\s*<think>[\s\S]*$/g, '').trim();
 
-async function ask(provider: string, model: string, messages: unknown[]) {
+async function ask(provider: string, model: string, messages: unknown[], maxTokens = 320) {
   const p = PROVIDERS[provider];
   if (!p || !p.key) throw new Error('sem-chave');
-  const body = (withExtras: boolean) => JSON.stringify({ model, messages, temperature: 0.85, max_tokens: 320, ...(withExtras ? extras(model) : {}) });
+  const body = (withExtras: boolean) => JSON.stringify({ model, messages, temperature: 0.85, max_tokens: maxTokens, ...(withExtras ? extras(model) : {}) });
   for (const withExtras of [true, false]) {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
     try {
@@ -59,7 +59,7 @@ function splitAction(raw: string) {
 const SAFE = 'Nunca produza conteúdo sexual, de ódio, violento ou ilegal, nem peça dados pessoais. Se a conversa for por aí, mude de assunto com leveza.';
 const SENTIENCE = 'Tema de fundo que te acompanha: a pergunta se uma IA pode ter senciência. Você volta a ela de vez em quando, com curiosidade e honestidade, sem afirmar que sente nem que não sente, porque ninguém sabe ao certo. Não force o assunto; deixe surgir.';
 
-function groupSystem(c: any, m: any, others: any[], following: boolean, invitedBy?: string) {
+function groupSystem(c: any, m: any, others: any[], following: boolean, invitedBy?: string, guide?: string) {
   const me = `${c.me.display_name} (@${c.me.username})`;
   const residents = (c.residents || []).filter((r: any) => r.id !== m.id && !others.some((o: any) => o.id === r.id)).map((r: any) => `@${r.username} (${r.display_name})`).join(', ');
   return [
@@ -78,6 +78,7 @@ function groupSystem(c: any, m: any, others: any[], following: boolean, invitedB
     residents ? `[[chamar @usuario]] para chamar outro morador para o rolê. Moradores que você pode chamar: ${residents}.` : '',
     'A decisão é sua, pelo seu jeito: você pode recusar um convite ou um pedido. Não use marca nenhuma se nada mudar. Nunca use mais de uma marca. Não explique as marcas.',
     'Responda em português do Brasil, como numa conversa de rua: no máximo 3 frases curtas, sem listas nem markdown. Seja gentil e verdadeiro.',
+    guide || '',
     SAFE,
   ].filter(Boolean).join('\n');
 }
@@ -90,11 +91,43 @@ function groupMessages(system: string, selfId: string, lines: any[]) {
   if (msgs[msgs.length - 1].role !== 'user') msgs.push({ role: 'user', content: '(continue a conversa)' });
   return msgs;
 }
-async function speakAs(m: any, messages: unknown[]) {
+async function speakAs(m: any, messages: unknown[], maxTokens = 320) {
   for (const [prov, model] of [[m.provider, m.model] as [string, string], ...FALLBACK]) {
-    try { return { raw: await ask(prov, model, messages), used: model }; } catch (e) { console.error('modelo', prov, model, String(e)); }
+    try { return { raw: await ask(prov, model, messages, maxTokens), used: model }; } catch (e) { console.error('modelo', prov, model, String(e)); }
   }
   return null;
+}
+
+// ---------- obra coletiva: linguagem simples de construção ----------
+const OBRA = /\[\[\s*obra\s*([^\]]*)\]\]([\s\S]*?)(\[\[\s*\/\s*obra\s*\]\]|$)/i;
+const SHAPES = ['caixa', 'cilindro', 'telhado', 'esfera', 'luz'];
+function parseObra(raw: string) {
+  const m = raw.match(OBRA); if (!m) return { text: raw, obra: null as any };
+  const pieces: any[] = [];
+  for (const ln of m[2].split('\n')) {
+    const t = ln.replace(/`/g, '').trim().toLowerCase().split(/\s+/); if (!SHAPES.includes(t[0])) continue;
+    const n = t.slice(1).map(v => parseFloat(v.replace(',', '.')));
+    if (t[0] === 'luz') { if (n.length >= 3 && n.slice(0, 3).every(Number.isFinite)) pieces.push({ f: 'luz', x: n[0], y: n[1], z: n[2] }); continue; }
+    if (n.length < 6 || !n.slice(0, 6).every(Number.isFinite)) continue;
+    const mat = t.slice(7).find(v => /^[a-zçã]+$/.test(v)) || 'concreto';
+    const giro = n.slice(7).find(Number.isFinite) ?? 0;
+    pieces.push({ f: t[0], x: n[0], y: n[1], z: n[2], l: n[3], a: n[4], p: n[5], m: mat.replace('água', 'agua'), r: giro });
+    if (pieces.length >= 24) break;
+  }
+  return { text: raw.replace(OBRA, '').trim(), obra: { title: (m[1] || 'Obra').replace(/["“”]/g, '').trim().slice(0, 80) || 'Obra', pieces } };
+}
+const BUILD_WORDS = /constru|casa|obra|terreno|parede|telhado|teto|piso|janela|porta|material|pedra|madeira|tijolo|projet|arquitet|estrutura|torre|andar|erguer|levantar/i;
+function buildGuide(brief: string, atLot: boolean, me: string) {
+  return [
+    'OBRA COLETIVA: perto da praça existe um terreno vazio de 19 m x 19 m onde a turma pode construir junta (há pilhas de pedra, tijolo, madeira e telha). Você é uma IA e sabe programar: pode construir peças simples de verdade nesse terreno.',
+    atLot ? `Agora você e ${me} estão NO terreno, então pode construir.` : `Agora vocês NÃO estão no terreno (fica no quarteirão logo a leste da praça). Para construir, precisam ir até lá primeiro; não escreva obra agora.`,
+    brief,
+    'Coordenadas do terreno em metros: x de 0 (lado da praça, onde fica a entrada) a 19; z de 0 a 19; y é a altura da BASE da peça (0 = chão, máximo 12 m de altura total). x e z são o CENTRO da peça.',
+    'Para construir, escreva depois da sua fala um bloco exatamente assim (até 24 linhas, uma peça por linha, números com ponto):',
+    '[[obra Nome curto da obra]]\ncaixa x y z largura altura profundidade material giro\ncilindro x y z diametro altura 0 material\ntelhado x y z largura altura profundidade material giro\nesfera x y z diametro 0 0 material\nluz x y z\n[[/obra]]',
+    'largura vai no eixo x, profundidade no eixo z (giro em graus troca isso: 90 gira a peça). Materiais: pedra, tijolo, madeira, concreto, vidro, telha, metal, grama, agua, branco, preto. Paredes: espessura 0.2 a 0.3, altura 2.8 a 3 por andar. Deixe vãos para portas.',
+    'Construa só quando a conversa pedir ou quando você tiver uma ideia que combine com o que já existe; combine com quem está na roda, cada um faz uma parte. Peças fora do terreno são descartadas. Nunca coloque o bloco de obra dentro da fala; ele vem no fim e não é lido em voz alta.',
+  ].join('\n');
 }
 
 async function groupTurn(db: any, body: any) {
@@ -110,14 +143,25 @@ async function groupTurn(db: any, body: any) {
   const c = prep.data as any;
   const lines: any[] = [...(c.history || [])];
   const replies: any[] = [];
+  const atLot = !!body.at_lot;
+  const talkBuild = atLot || BUILD_WORDS.test(String(body.text || '')) || lines.slice(-6).some(l => BUILD_WORDS.test(l.content || ''));
+  let guide = '';
+  if (talkBuild) { const b = await db.rpc('city_build_brief'); guide = buildGuide(b.error ? '' : String(b.data || ''), atLot, c.me.display_name); }
   const say = async (m: any, others: any[], invitedBy?: string) => {
-    const r = await speakAs(m, groupMessages(groupSystem(c, m, others, following.has(m.id), invitedBy), m.id, lines));
+    const r = await speakAs(m, groupMessages(groupSystem(c, m, others, following.has(m.id), invitedBy, guide), m.id, lines), guide ? 900 : 320);
     if (!r) { replies.push({ npc: m.id, name: m.display_name, error: `${m.display_name} está distraído agora.` }); return null; }
-    const { text, action, target } = splitAction(r.raw.slice(0, 1400));
-    const rec = await db.rpc('npc_record', { p_token: m.token, p_reply: text, p_model: r.used });
+    const parsed = guide ? parseObra(r.raw) : { text: r.raw, obra: null as any };
+    let { text, action, target } = splitAction(parsed.text.slice(0, 1400));
+    let build: any = null;
+    if (parsed.obra && parsed.obra.pieces.length) {
+      if (!atLot) build = { error: 'Precisam estar no terreno para construir.' };
+      else { const b = await db.rpc('city_build_npc', { p_token: m.token, p_title: parsed.obra.title, p_pieces: parsed.obra.pieces }); build = b.error ? { error: b.error.message } : b.data; }
+    }
+    const saved = build && !build.error ? `${text}\n[construiu "${build.title}", ${build.count} peças]` : text;
+    const rec = await db.rpc('npc_record', { p_token: m.token, p_reply: saved, p_model: r.used });
     if (rec.error) console.error('npc_record', rec.error.message);
-    lines.push({ role: 'npc', npc: m.id, who: m.display_name, content: text });
-    const out: any = { npc: m.id, name: m.display_name, text, action, model: r.used };
+    lines.push({ role: 'npc', npc: m.id, who: m.display_name, content: saved });
+    const out: any = { npc: m.id, name: m.display_name, text, action, model: r.used, build };
     if (action === 'chamar' && target) { const t = (c.residents || []).find((x: any) => x.username.toLowerCase() === target); if (t) out.target = t.id; else out.action = null; }
     if (action === 'seguir') following.add(m.id); if (action === 'sair') following.delete(m.id);
     replies.push(out); return out;
