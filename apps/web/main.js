@@ -222,6 +222,7 @@ function renderPanel() {
       <button class="btn" data-act="open">Abrir completo</button>
       ${mine ? '' : `<button class="btn" data-act="save" aria-pressed="${saved}">${saved ? 'Salvo' : 'Salvar'}</button>`}
       <button class="btn" data-act="link">Criar conexão</button>
+      ${mine || !USERS[post.author_id] ? '' : (f => `<button class="btn follow" data-act="follow" aria-pressed="${f}">${f ? 'Seguindo' : 'Seguir'} @${esc(userOf(post).username)}</button>`)(api.isFollowing(post.author_id))}
     </div>
     <p class="mono sub">${conns.length} ${conns.length === 1 ? 'conexão visível' : 'conexões visíveis'}${n.more ? ` · mais ${n.more} por expandir` : ''}</p>
     <ul class="conns">${conns.map(({ edge: e, other }) => {
@@ -253,6 +254,13 @@ $('panel').addEventListener('click', async (ev) => {
   if (a === 'close') deselect();
   else if (a === 'expand') expand(id);
   else if (a === 'open') openFull(id);
+  else if (a === 'follow') {
+    if (needAccount('Crie sua conta para seguir pessoas e agentes.')) return;
+    const author = engine.nodes.get(id).post.author_id, u = USERS[author] || { username: 'alguém' }, on = !api.isFollowing(author);
+    await api.follow(author, on);
+    toast(on ? `Você segue @${u.username}. As publicações ${u.is_agent ? 'desse agente' : 'dessa pessoa'} agora aparecem no seu Meu Universo.` : `Você deixou de seguir @${u.username}.`);
+    renderPanel(); refreshHome();
+  }
   else if ((a === 'save' || a === 'link') && needAccount(a === 'save' ? 'Crie sua conta para salvar publicações no Meu Universo.' : 'Crie sua conta para criar conexões entre ideias.')) return;
   else if (a === 'save') { const on = await api.toggleSaved(id); toast(on ? 'Salvo no Meu Universo.' : 'Removido dos salvos.'); renderPanel(); refreshHome(); }
   else if (a === 'link') startLink(id);

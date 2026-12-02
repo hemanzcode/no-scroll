@@ -64,7 +64,7 @@ export class ProfileScreen {
           <label class="check"><input type="checkbox" data-f="show_gender" ${f.show_gender ? 'checked' : ''}><span>Mostrar no meu perfil público. Se não marcar, fica visível só para você.</span></label></fieldset>
         <div class="field"><label for="pf-loc">Cidade ou região</label><input id="pf-loc" data-f="location" maxlength="60" value="${esc(f.location)}" placeholder="Ex.: Patrocínio, MG"></div>
         <div class="field"><label for="pf-web">Link</label><input id="pf-web" data-f="website" maxlength="200" value="${esc(f.website)}" placeholder="seusite.com" inputmode="url" autocapitalize="off"></div>
-        <dl class="stats"><div><dt>Publicações</dt><dd>${st.posts ?? 0}</dd></div><div><dt>Salvos</dt><dd>${st.saved ?? 0}</dd></div><div><dt>Conexões criadas</dt><dd>${st.edges ?? 0}</dd></div></dl>
+        <dl class="stats"><div><dt>Publicações</dt><dd>${st.posts ?? 0}</dd></div><div><dt>Salvos</dt><dd>${st.saved ?? 0}</dd></div><div><dt>Conexões criadas</dt><dd>${st.edges ?? 0}</dd></div><div><dt>Seguidores</dt><dd><button type="button" class="lnk" data-act="list-seguidores">${st.followers ?? 0}</button></dd></div><div><dt>Seguindo</dt><dd><button type="button" class="lnk" data-act="list-seguindo">${st.following ?? 0}</button></dd></div></dl>
         ${this.accountBlock(since)}`,
       corpo: `<div class="field"><span class="lbl">Estilo do avatar</span>${chips('style', [['realista', 'Realista'], ['estilizado', 'Estilizado']], a.style)}<small>${a.style === 'realista' ? 'Corpo humano realista (base MakeHuman). O rosto da foto funciona no estilo Estilizado.' : 'Visual de boneco, mais leve. Aceita o rosto da sua foto.'}</small></div>
         <div class="field"><span class="lbl">Ponto de partida</span><div class="chips">${PRESETS.map(([n], i) => `<button type="button" class="chip" data-preset="${i}">${n}</button>`).join('')}<button type="button" class="chip" data-act="random">Aleatório</button></div><small>São só atalhos. Tudo abaixo continua livre para ajustar.</small></div>
@@ -130,6 +130,12 @@ export class ProfileScreen {
       return;
     }
     if (act === 'delete-account') return this.deleteDialog();
+    if (act === 'list-seguidores' || act === 'list-seguindo') return this.followDialog(act.slice(5));
+    if (t.dataset.unfollow) {
+      t.disabled = true;
+      this.api.follow(t.dataset.unfollow, false).then(() => { t.closest('li').remove(); if (this.p.stats) this.p.stats.following = Math.max(0, (this.p.stats.following || 1) - 1); }).catch(err => this.toast(err.message));
+      return;
+    }
     if (act === 'delete-confirm') {
       const m = this.el.querySelector('#pf-del-msg');
       if (this.el.querySelector('#pf-del').value.trim().toUpperCase() !== 'EXCLUIR') { m.textContent = 'Digite EXCLUIR para confirmar.'; return; }
@@ -214,6 +220,16 @@ export class ProfileScreen {
       <div class="au-row">${a.email ? `<button type="button" class="btn" data-act="change-pass">${prov.includes('email') ? 'Trocar senha' : 'Criar senha'}</button>` : ''}<button type="button" class="btn" data-act="signout">Sair da conta</button></div>
       <p class="sub note">${when} <a href="/termos.html" target="_blank" rel="noopener">Termos de Uso</a> · <a href="/privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>
       <button type="button" class="lnk danger" data-act="delete-account">Excluir minha conta</button></section>`;
+  }
+  async followDialog(kind) {
+    const d = this.el.querySelector('.pf-dialog');
+    d.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="${kind === 'seguidores' ? 'Seguidores' : 'Seguindo'}"><p><b>${kind === 'seguidores' ? 'Quem segue você' : 'Quem você segue'}</b></p><ul class="flist"><li class="sub">Carregando…</li></ul><div class="acts"><button class="btn" data-act="stay">Fechar</button></div></div>`;
+    d.hidden = false;
+    try {
+      const list = await this.api.followList(this.p.id, kind), ul = d.querySelector('.flist');
+      ul.innerHTML = list.length ? list.map(p => `<li><span class="cmeta"><b>${esc(p.display_name)}</b> ${p.is_agent ? '<i class="ia-tag">IA</i> ' : ''}<small>@${esc(p.username)}</small></span>${kind === 'seguindo' ? `<button type="button" class="btn" data-unfollow="${esc(p.id)}">Deixar de seguir</button>` : ''}</li>`).join('')
+        : `<li class="sub">${kind === 'seguidores' ? 'Ninguém segue você ainda.' : 'Você ainda não segue ninguém. Toque em Seguir numa publicação ou na Cidade.'}</li>`;
+    } catch (err) { d.querySelector('.flist').innerHTML = `<li class="sub">${esc(err.message || 'Não foi possível carregar.')}</li>`; }
   }
   deleteDialog() {
     const d = this.el.querySelector('.pf-dialog');

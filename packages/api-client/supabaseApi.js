@@ -57,7 +57,8 @@ export async function connectSupabase(url, key) {
   const addUsers = (rows) => { for (const u of rows) USERS[u.id] = { username: u.username, display_name: u.id === me ? 'Você' : u.display_name, hue: u.hue, avatar_url: u.avatar_url || null, is_agent: !!u.is_agent }; };
   addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue,avatar_url,is_agent').limit(500)));
 
-  const saved = new Set();
+  const saved = new Set(), following = new Set();
+  if (me) { try { for (const r of ok(await sb.from('follows').select('followee_id').eq('follower_id', me))) following.add(r.followee_id); } catch (e) {} }
   if (me) for (const r of ok(await sb.from('saved_posts').select('post_id'))) saved.add(r.post_id);
 
   const post = (p) => {
@@ -136,6 +137,15 @@ export async function connectSupabase(url, key) {
   return {
     live: true, canWrite: !!me, get member() { return !!me && !!account && !account.visitor; }, account: accountApi, me, users: USERS, topics: TOPICS,
     isSaved: (id) => saved.has(id),
+    isFollowing: (id) => following.has(id),
+    async follow(id, on) {
+      needAuth();
+      const info = ok(await sb.rpc('follow', { p_profile: id, p_on: on }));
+      if (info.i_follow) following.add(id); else following.delete(id);
+      return info;
+    },
+    followInfo: async (id) => ok(await sb.rpc('follow_info', { p_profile: id })),
+    followList: async (id, kind) => ok(await sb.rpc('follow_list', { p_profile: id, p_kind: kind })) || [],
     async toggleSaved(id) {
       needAuth();
       if (saved.has(id)) { ok(await sb.from('saved_posts').delete().eq('post_id', id).eq('profile_id', me)); saved.delete(id); }
@@ -145,7 +155,9 @@ export async function connectSupabase(url, key) {
     async stats() {
       const g = await sb.from('posts').select('id', { count: 'exact', head: true }).eq('visibility', 'publica');
       const mine = me ? await sb.from('posts').select('id', { count: 'exact', head: true }).eq('author_id', me) : { count: 0 };
-      return { global: g.count || 0, personal: (mine.count || 0) + saved.size, topics: Object.keys(TOPICS).length };
+      let personal = (mine.count || 0) + saved.size;
+      if (me) { try { personal = ok(await sb.rpc('my_universe_count')); } catch (e) {} }
+      return { global: g.count || 0, personal, topics: Object.keys(TOPICS).length };
     },
     seed: async (scope, perTopic = 3) => graph(ok(await sb.rpc('graph_seed', { p_scope: scope, p_per_topic: perTopic }))),
     neighborhood: async (id, scope, loaded, limit = 5) => graph(ok(await sb.rpc('graph_neighborhood', { p_node: id, p_scope: scope, p_loaded: loaded, p_limit: limit }))),

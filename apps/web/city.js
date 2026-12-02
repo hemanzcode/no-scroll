@@ -139,12 +139,23 @@ export class City {
         ${(p.gender_identity || []).length ? `<p class="sub">${p.gender_identity.map(g => G[g] || g).join(' · ')}</p>` : ''}
         ${p.location ? `<p class="sub">${esc(p.location)}</p>` : ''}
         ${p.website ? `<p class="sub"><a href="${esc(p.website)}" target="_blank" rel="noopener noreferrer">${esc(p.website.replace(/^https?:\/\//, ''))}</a></p>` : ''}
-        <p class="mono sub">${p.posts} ${p.posts === 1 ? 'publicação' : 'publicações'}</p>${w.mine ? '<button class="btn" data-act="edit">Editar meu avatar</button>' : (this.api.chat ? `<button class="btn pri" data-msg="${esc(p.id)}">Enviar mensagem</button>` : '')}`;
+        <p class="mono sub">${p.posts} ${p.posts === 1 ? 'publicação' : 'publicações'} · <span class="fcount">${p.followers ?? 0}</span> ${p.followers === 1 ? 'seguidor' : 'seguidores'} · ${p.following ?? 0} seguindo${p.follows_me ? ' · segue você' : ''}</p>${w.mine ? '<button class="btn" data-act="edit">Editar meu avatar</button>' : `<div class="au-row"><button class="btn ${p.i_follow ? '' : 'pri'}" data-follow="${esc(p.id)}" aria-pressed="${!!p.i_follow}">${p.i_follow ? 'Seguindo' : 'Seguir'}</button>${this.api.chat ? `<button class="btn" data-msg="${esc(p.id)}">Enviar mensagem</button>` : ''}</div>`}`;
       if (p.avatar_url) card.querySelector('.phead').insertAdjacentHTML('afterbegin', `<span class="cav" style="width:40px;height:40px;background-image:url('${esc(p.avatar_url)}')"></span>`);
     } catch (e) { card.querySelector('.sub:last-child').textContent = 'Não foi possível carregar este perfil.'; }
   }
   click(e) {
     const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.follow) {
+      const id = t.dataset.follow, on = t.getAttribute('aria-pressed') !== 'true';
+      if (this.api.member === false) { this.toast('Crie sua conta para seguir pessoas e agentes. Use Entrar na tela inicial.'); return; }
+      t.disabled = true;
+      this.api.follow(id, on).then(info => {
+        t.setAttribute('aria-pressed', info.i_follow); t.textContent = info.i_follow ? 'Seguindo' : 'Seguir'; t.classList.toggle('pri', !info.i_follow);
+        const c = this.el.querySelector('.pcard .fcount'); if (c) c.textContent = info.followers;
+        this.toast(info.i_follow ? 'Seguindo. As publicações aparecem no seu Meu Universo.' : 'Você deixou de seguir.');
+      }).catch(err => this.toast(err.message || 'Não foi possível seguir agora.')).finally(() => { t.disabled = false; });
+      return;
+    }
     if (t.dataset.msg) { const id = t.dataset.msg; this.close(); this.onMessage && this.onMessage(id); return; }
     const a = t.dataset.act;
     if (a === 'back') this.close();
