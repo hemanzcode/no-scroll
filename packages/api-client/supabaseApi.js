@@ -220,7 +220,7 @@ export async function connectSupabase(url, key) {
         if (ch) return;
         ch = sb.channel('mensagens-' + me).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (p) => listeners.forEach(f => { try { f(p.new); } catch (e) {} })).subscribe();
       };
-      const clean = (q) => q.replace(/[,()%*\\]/g, ' ').trim();
+      const clean = (q) => String(q || '').replace(/^@+/, '').replace(/[,()%*\\]/g, ' ').trim();
       return {
         list: async () => ok(await sb.rpc('chat_list')) || [],
         messages: async (id) => ok(await sb.rpc('chat_messages', { p_conv: id })) || [],
