@@ -144,6 +144,11 @@ export async function connectSupabase(url, key) {
       if (info.i_follow) following.add(id); else following.delete(id);
       return info;
     },
+    async searchPeople(q) {
+      const c = String(q || '').replace(/^@+/, '').replace(/[,()%*\\]/g, ' ').trim();
+      if (c.length < 2) return [];
+      return ok(await sb.from('profiles').select('id,username,display_name,avatar_url,hue,is_agent').or(`username.ilike.%${c}%,display_name.ilike.%${c}%`).not('username', 'like', 'explorador\\_%').limit(6));
+    },
     followInfo: async (id) => ok(await sb.rpc('follow_info', { p_profile: id })),
     followList: async (id, kind) => ok(await sb.rpc('follow_list', { p_profile: id, p_kind: kind })) || [],
     async toggleSaved(id) {

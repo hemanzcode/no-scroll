@@ -51,13 +51,13 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .sim{color:var(--mute);margin:0}
 
 /* HUD */
-.top{position:fixed;top:0;left:0;right:0;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px;pointer-events:none}
+.top{position:fixed;top:0;left:0;right:0;z-index:8;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px;pointer-events:none}
 .top>*{pointer-events:auto}
 .brand{font:700 13px/1 var(--display);letter-spacing:.02em;padding:12px 4px}
 .seg{display:flex;border:1px solid var(--line);border-radius:999px;background:var(--deep);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:3px}
 .seg button{padding:8px 14px;border-radius:999px;font-size:13.5px;font-weight:500;color:var(--mute);min-height:36px}
 .seg button[aria-selected=true]{background:rgba(255,196,119,.14);color:var(--signal)}
-.search{margin-left:auto;position:relative;width:min(280px,100%)}
+.search{margin-left:auto;position:relative;z-index:3;width:min(280px,100%)}
 .search input{width:100%;height:42px;border-radius:999px;border:1px solid var(--line);background:var(--deep);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:0 16px;font-size:14px}
 .search input::placeholder{color:var(--mute)}
 .results{position:absolute;top:48px;left:0;right:0;list-style:none;margin:0;padding:6px;border:1px solid var(--line);border-radius:14px;background:rgba(9,13,24,.96);max-height:50vh;overflow:auto}
@@ -295,15 +295,16 @@ button.person:hover{background:rgba(255,255,255,.05)}
   .door i{margin-top:2px}
   .home{gap:14px}
   .brand{order:1}.pub-btn{order:1;min-height:38px;padding:0 12px}.ico-btn{padding:0 10px;position:relative}.ico-btn .lbl-t{display:none}.ico-btn .unread{position:absolute;top:-4px;right:-6px;margin:0}.me-btn{order:1}.search{order:2;flex:1 1 100%;margin-left:0;min-width:0}.seg{order:3;width:100%}.seg button{flex:1}
-  .tools{left:auto;right:12px;top:172px;bottom:auto;flex-direction:row;gap:6px}
+  .top{gap:8px}.brand{padding:12px 2px}
+  .tools{left:auto;right:12px;top:calc(var(--hud-h,164px) + 6px);bottom:auto;flex-direction:row;gap:6px}
   .tools button{width:40px;height:40px}
   #btn-mode{display:grid}
   .trail{display:none}
   .hint{bottom:18px}
   .panel{left:0;right:0;top:auto;bottom:0;width:auto;max-height:50%;border-radius:20px 20px 0 0;border-bottom:0;transform:translateY(105%);padding-bottom:26px}
   .panel.on{transform:none}
-  .toast,.banner{top:222px}
-  .legend{left:12px;right:12px;top:220px;bottom:auto;width:auto;max-height:calc(100% - 180px)}
+  .toast,.banner{top:calc(var(--hud-h,164px) + 56px)}
+  .legend{left:12px;right:12px;top:calc(var(--hud-h,164px) + 54px);bottom:auto;width:auto;max-height:calc(100% - 180px)}
   .full{padding:0;place-items:end center}
   .sheet{max-height:94%;border-radius:20px 20px 0 0}
 }
@@ -343,6 +344,11 @@ button.person:hover{background:rgba(255,255,255,.05)}
 .btn.follow[aria-pressed=true]{border-color:var(--signal);color:var(--signal)}
 .flist{list-style:none;margin:0;padding:0;max-height:50vh;overflow:auto;display:flex;flex-direction:column;gap:8px;min-width:min(340px,80vw)}.flist li{display:flex;align-items:center;justify-content:space-between;gap:10px}.flist small{color:var(--mute)}
 .stats .lnk{font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px}
+.results .rh{font-size:10.5px;color:var(--mute);padding:8px 10px 2px;list-style:none}
+.results .person-hit{display:flex;align-items:center;gap:10px}.results .person-hit .av{width:30px;height:30px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:13px}
+.person-box{width:min(400px,100%)}.person-box .phead{display:flex;align-items:center;gap:10px}.person-box .pn{flex:1;min-width:0;display:flex;flex-direction:column}.person-box .pn small{color:var(--mute)}
+.person-box .av.big{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:20px;flex:none}.person-box .acts{display:flex;flex-wrap:wrap;gap:8px}
+.by .who{cursor:pointer;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25);text-underline-offset:3px}
 </style>
 </head>
 <body>

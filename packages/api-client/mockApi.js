@@ -26,6 +26,7 @@ export const api = {
   async follow() { throw new Error('Seguir fica disponível na versão conectada ao banco.'); },
   followInfo: async () => ({ followers: 0, following: 0, i_follow: false }),
   followList: async () => [],
+  searchPeople: async () => [],
   me: ME, users: USERS, topics: TOPICS,
   isSaved: (id) => saved.has(id),
   toggleSaved(id) { saved.has(id) ? saved.delete(id) : saved.add(id); return saved.has(id); },

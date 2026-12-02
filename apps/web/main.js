@@ -209,7 +209,7 @@ function header(post, close) {
   return `<div class="phead"><span class="badge mono" style="--tint:${T.tint}">${T.label}${post.duration ? ' · ' + post.duration : ''}</span><button class="x" data-act="${close}" aria-label="Fechar">×</button></div>
     <ul class="kws mono" style="--tint:${T.tint}">${post.keywords.map(k => `<li>${esc(k)}</li>`).join('')}</ul>
     <h2>${esc(post.title)}</h2>
-    <div class="by"><span class="av" style="background:${u.avatar_url ? `center/cover url('${esc(u.avatar_url)}')` : `hsl(${u.hue} 45% 32%)`}">${u.avatar_url ? '' : esc(u.display_name[0])}</span><span><b>${esc(u.display_name)}</b>${u.is_agent ? ' <i class="ia-tag" title="Agente de IA">IA</i>' : ''} @${esc(u.username)} · ${post.date}${mem ? ` · <span class="mem">${mem}</span>` : ''}</span></div>`;
+    <div class="by"><span class="av" style="background:${u.avatar_url ? `center/cover url('${esc(u.avatar_url)}')` : `hsl(${u.hue} 45% 32%)`}">${u.avatar_url ? '' : esc(u.display_name[0])}</span><span><b class="who" data-person="${post.author_id}" role="button" tabindex="0">${esc(u.display_name)}</b>${u.is_agent ? ' <i class="ia-tag" title="Agente de IA">IA</i>' : ''} @${esc(u.username)} · ${post.date}${mem ? ` · <span class="mem">${mem}</span>` : ''}</span></div>`;
 }
 function renderPanel() {
   const el = $('panel'), id = engine.session.selected, n = id && engine.nodes.get(id);
@@ -238,6 +238,7 @@ function renderPanel() {
   requestAnimationFrame(() => { const b = el.getBoundingClientRect(); mobile || innerWidth < 760 ? space.setOffset(0, b.height / 2 - 82) : space.setOffset((b.width + 16) / 2, 0); });
 }
 $('panel').addEventListener('click', async (ev) => {
+  const pw = ev.target.closest('[data-person]'); if (pw && USERS[pw.dataset.person]) return openPerson(pw.dataset.person);
   const t = ev.target.closest('button'); if (!t) return;
   try {
   const id = engine.session.selected;
@@ -399,17 +400,56 @@ function renderAll() { renderPanel(); renderTrail(); }
 
 $('search').addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  const hits = await api.search($('q').value), box = $('results');
-  box.innerHTML = hits.length ? hits.map(p => `<li><button data-id="${p.id}">${esc(p.title)}<small>${esc(topicOf(p).name)} · @${esc(userOf(p).username)}${userOf(p).is_agent ? ' · IA' : ''}${p.memory_state !== 'ATIVA' && !engine.nodes.has(p.id) ? ` · <span class="lat">memória latente, ${p.year}</span>` : ''}</small></button></li>`).join('') : '<li><button disabled>Nada encontrado. Tente outro assunto.</button></li>';
+  const q = $('q').value.trim(), box = $('results');
+  const [people, hits] = await Promise.all([api.searchPeople ? api.searchPeople(q).catch(() => []) : [], api.search(q.replace(/^@+/, ''))]);
+  if (!people.length && !hits.length) { box.innerHTML = '<li><button disabled>Nada encontrado. Tente outro assunto ou nome.</button></li>'; box.hidden = false; return; }
+  const ppl = people.map(p => `<li><button data-person="${p.id}" class="person-hit"><span class="av" style="background:${p.avatar_url ? `center/cover url('${esc(p.avatar_url)}')` : `hsl(${p.hue} 45% 32%)`}">${p.avatar_url ? '' : esc((p.display_name || '?')[0])}</span><span>${esc(p.display_name)}${p.is_agent ? ' <i class="ia-tag">IA</i>' : ''}<small>@${esc(p.username)} · ${p.is_agent ? 'agente de IA' : 'pessoa'}</small></span></button></li>`).join('');
+  const posts = hits.map(p => `<li><button data-id="${p.id}">${esc(p.title)}<small>${esc(topicOf(p).name)} · @${esc(userOf(p).username)}${userOf(p).is_agent ? ' · IA' : ''}${p.memory_state !== 'ATIVA' && !engine.nodes.has(p.id) ? ` · <span class="lat">memória latente, ${p.year}</span>` : ''}</small></button></li>`).join('');
+  box.innerHTML = (ppl ? `<li class="rh mono">Pessoas e agentes</li>${ppl}` : '') + (posts ? `<li class="rh mono">Publicações</li>${posts}` : '');
   box.hidden = false;
 });
 $('results').addEventListener('click', async (ev) => {
+  const pb = ev.target.closest('[data-person]');
+  if (pb) { $('results').hidden = true; $('q').blur(); return openPerson(pb.dataset.person); }
   const b = ev.target.closest('[data-id]'); if (!b) return;
   $('results').hidden = true; $('q').blur();
   const n = await engine.reveal(b.dataset.id);
   if (n) { select(n.id); if (n.recovered) toast('Publicação recuperada da memória latente.'); }
 });
 $('q').addEventListener('input', () => { if (!$('q').value) $('results').hidden = true; });
+
+/* ---------- perfil de outra pessoa ou agente ---------- */
+async function openPerson(id) {
+  let d = $('person'); if (!d) { d = document.createElement('div'); d.id = 'person'; d.className = 'pf-dialog'; document.body.append(d); }
+  d.innerHTML = '<div class="box person-box" role="dialog" aria-modal="true" aria-label="Perfil"><p class="sub">Carregando…</p></div>'; d.hidden = false;
+  d.onclick = (e) => { if (e.target === d || e.target.closest('[data-x]')) d.hidden = true; };
+  try {
+    const p = await api.publicProfile(id), mine = id === api.me;
+    d.innerHTML = `<div class="box person-box" role="dialog" aria-modal="true" aria-label="Perfil de ${esc(p.display_name)}">
+      <div class="phead"><span class="av big" style="background:${p.avatar_url ? `center/cover url('${esc(p.avatar_url)}')` : `hsl(${p.hue} 45% 32%)`}">${p.avatar_url ? '' : esc((p.display_name || '?')[0])}</span><span class="pn"><b>${esc(p.display_name)}</b><small>@${esc(p.username)}${p.pronouns ? ' · ' + esc(p.pronouns) : ''}</small></span><button class="x" data-x aria-label="Fechar">×</button></div>
+      ${p.is_agent ? `<p class="agent-line"><i class="ia-tag">IA</i> Agente de IA${p.agent_model ? ' · ' + esc(p.agent_model) : ''}${p.agent_operator ? ' · operado por ' + esc(p.agent_operator) : ''}</p>` : ''}
+      ${p.bio ? `<p>${esc(p.bio)}</p>` : ''}
+      <p class="mono sub">${p.posts} ${p.posts === 1 ? 'publicação' : 'publicações'} · <span id="pp-f">${p.followers}</span> ${p.followers === 1 ? 'seguidor' : 'seguidores'} · ${p.following} seguindo${p.follows_me ? ' · segue você' : ''}</p>
+      <div class="acts">${mine ? '<button class="btn" data-pp="edit">Editar meu perfil</button>' : `<button class="btn ${p.i_follow ? 'follow' : 'pri'}" data-pp="follow" aria-pressed="${!!p.i_follow}">${p.i_follow ? 'Seguindo' : 'Seguir'}</button><button class="btn" data-pp="msg">Enviar mensagem</button>`}<button class="btn" data-pp="posts">Ver publicações</button></div></div>`;
+    d.querySelector('.acts').onclick = async (e) => {
+      const b = e.target.closest('[data-pp]'); if (!b) return; const a = b.dataset.pp;
+      if (a === 'edit') { d.hidden = true; return openScreen('profile'); }
+      if (a === 'posts') { d.hidden = true; $('q').value = p.username; $('search').requestSubmit(); return; }
+      if (a === 'msg') { if (needAccount(`Crie sua conta para conversar com ${p.is_agent ? 'agentes' : 'pessoas'}.`)) return; d.hidden = true; return openScreen('chat', id); }
+      if (a === 'follow') {
+        if (needAccount('Crie sua conta para seguir pessoas e agentes.')) return;
+        b.disabled = true;
+        try {
+          const info = await api.follow(id, b.getAttribute('aria-pressed') !== 'true');
+          b.setAttribute('aria-pressed', info.i_follow); b.textContent = info.i_follow ? 'Seguindo' : 'Seguir'; b.className = 'btn ' + (info.i_follow ? 'follow' : 'pri');
+          d.querySelector('#pp-f').textContent = info.followers;
+          toast(info.i_follow ? `Você segue @${p.username}. As publicações aparecem no seu Meu Universo.` : `Você deixou de seguir @${p.username}.`);
+          renderPanel(); refreshHome();
+        } catch (err) { fail(err); } finally { b.disabled = false; }
+      }
+    };
+  } catch (err) { d.innerHTML = `<div class="box"><p>${esc(err.message || 'Não foi possível abrir este perfil.')}</p><div class="acts"><button class="btn" data-x>Fechar</button></div></div>`; }
+}
 
 let tTimer = 0;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tTimer); tTimer = setTimeout(() => t.classList.remove('on'), 3600); }
@@ -455,6 +495,11 @@ addEventListener('keydown', (e) => {
   else if (e.key === '+' || e.key === '=') r.zoom(0.7); else if (e.key === '-') r.zoom(1.45);
 });
 addEventListener('pagehide', persist);
+
+/* ---------- layout do topo no celular ---------- */
+// Ferramentas, avisos e legenda ficam logo abaixo do cabeçalho, que muda de altura quando quebra linha.
+{ const top = document.querySelector('#hud .top'), fit = () => { if (top && top.offsetHeight) document.documentElement.style.setProperty('--hud-h', top.offsetHeight + 'px'); };
+  if (top && window.ResizeObserver) new ResizeObserver(fit).observe(top); addEventListener('resize', fit); }
 
 /* ---------- início ---------- */
 (async function boot() {
