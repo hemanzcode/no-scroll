@@ -349,7 +349,7 @@ button.person:hover{background:rgba(255,255,255,.05)}
 .person-box{width:min(400px,100%)}.person-box .phead{display:flex;align-items:center;gap:10px}.person-box .pn{flex:1;min-width:0;display:flex;flex-direction:column}.person-box .pn small{color:var(--mute)}
 .person-box .av.big{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:20px;flex:none}.person-box .acts{display:flex;flex-wrap:wrap;gap:8px}
 .by .who{cursor:pointer;text-decoration:underline;text-decoration-color:rgba(255,255,255,.25);text-underline-offset:3px}
-.npc-chat{position:fixed;right:16px;bottom:16px;width:min(380px,calc(100vw - 24px));height:min(520px,calc(100dvh - 120px));z-index:45;background:rgba(9,13,24,.97);border:1px solid rgba(183,156,255,.45);border-radius:18px;display:flex;flex-direction:column;box-shadow:0 18px 60px rgba(0,0,0,.5)}
+.npc-chat{position:fixed;right:16px;bottom:16px;width:min(380px,calc(100vw - 24px));height:min(520px,calc(100dvh - 120px));z-index:45;background:#090d18;border:1px solid rgba(183,156,255,.45);border-radius:18px;display:flex;flex-direction:column;box-shadow:0 18px 60px rgba(0,0,0,.5)}
 .npc-chat header{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}.npc-chat .pn{flex:1;min-width:0}.npc-chat .pn small{display:block;color:var(--mute);font-size:12px}
 .npc-log{list-style:none;margin:0;padding:12px;flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px}
 .npc-log li{max-width:84%;padding:8px 11px;border-radius:14px;font-size:14.5px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -360,6 +360,10 @@ button.person:hover{background:rgba(255,255,255,.05)}
 .npc-form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}.npc-form input{flex:1;min-width:0;height:42px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.05);padding:0 14px;font-size:16px;color:var(--ink)}
 .npc-fine{margin:0;padding:0 14px 10px;font-size:11px;color:var(--mute)}
 @media (max-width:760px){.npc-chat{left:8px;right:8px;width:auto;bottom:8px;height:min(70dvh,560px)}}
+.npc-chat .voz,.npc-form .mic{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;color:var(--mute);flex:none}
+.npc-chat .voz svg,.npc-form .mic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.npc-chat .voz[aria-pressed=true]{color:#cdb9ff;border-color:rgba(183,156,255,.5)}.npc-chat .voz[aria-pressed=false] .w{opacity:.2}
+.npc-form .mic.on{color:#ff9d8f;border-color:#ff7d6b;animation:pulse 1.2s infinite}
 </style>
 </head>
 <body>
