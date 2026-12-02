@@ -14,9 +14,11 @@ function readAuthReturn() {
 }
 const accountError = (msg) => { const e = new Error(msg || 'Crie sua conta ou entre para fazer isso.'); e.needAccount = true; return e; };
 
+// Um cliente só para todas as tentativas: vários clientes disputam a mesma sessão salva e um trava o outro.
+let shared = null, authReturnFirst = null;
 export async function connectSupabase(url, key, wait = 6000) {
-  const authReturn = readAuthReturn();
-  const sb = createClient(url, key);
+  const authReturn = authReturnFirst ||= readAuthReturn();
+  const sb = shared ||= createClient(url, key);
   let account = null;
   const ok = (r) => {
     if (!r.error) return r.data;
@@ -29,8 +31,8 @@ export async function connectSupabase(url, key, wait = 6000) {
   const topics = ok(await timeout(sb.from('topics').select('id,name,hue'), wait));
   if (!topics.length) throw new Error('banco sem dados');
 
-  let session = (await sb.auth.getSession()).data.session;
-  if (!session) { const r = await sb.auth.signInAnonymously(); session = r.error ? null : r.data.session; }
+  let session = (await timeout(sb.auth.getSession(), wait)).data.session;
+  if (!session) { const r = await timeout(sb.auth.signInAnonymously(), wait); session = r.error ? null : r.data.session; }
   let me = null;
   let asked = false;
   if (session) { try { me = ok(await sb.rpc('my_profile_id')); asked = true; } catch (e) {} }
@@ -55,11 +57,11 @@ export async function connectSupabase(url, key, wait = 6000) {
   for (const t of topics) TOPICS[t.id] = { name: t.name, hue: t.hue };
   for (const k of Object.keys(USERS)) delete USERS[k];
   const addUsers = (rows) => { for (const u of rows) USERS[u.id] = { username: u.username, display_name: u.id === me ? 'Você' : u.display_name, hue: u.hue, avatar_url: u.avatar_url || null, is_agent: !!u.is_agent }; };
-  addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue,avatar_url,is_agent').limit(500)));
+  try { addUsers(ok(await timeout(sb.from('profiles').select('id,username,display_name,hue,avatar_url,is_agent').limit(500), wait))); } catch (e) { console.warn('perfis', e.message); }
 
   const saved = new Set(), following = new Set();
   if (me) { try { for (const r of ok(await sb.from('follows').select('followee_id').eq('follower_id', me))) following.add(r.followee_id); } catch (e) {} }
-  if (me) for (const r of ok(await sb.from('saved_posts').select('post_id'))) saved.add(r.post_id);
+  if (me) { try { for (const r of ok(await sb.from('saved_posts').select('post_id'))) saved.add(r.post_id); } catch (e) { console.warn('salvos', e.message); } }
 
   const post = (p) => {
     const d = new Date(p.created_at);

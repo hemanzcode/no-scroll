@@ -512,8 +512,10 @@ addEventListener('pagehide', persist);
     catch (err) { lastErr = err; console.info('Conexão falhou, tentando de novo:', err.message); }
   }
   if (lastErr) {
-    document.querySelector('.sim').textContent = 'Sem conexão · modo demonstração';
-    toast('Não conseguimos falar com o servidor, então você está vendo dados de demonstração. Toque aqui para tentar de novo.', 12000);
+    const why = String(lastErr.message || lastErr).slice(0, 80);
+    document.querySelector('.sim').textContent = `Sem conexão · modo demonstração (${why})`;
+    toast(`Não conseguimos falar com o servidor (${why}), então você está vendo dados de demonstração. Toque aqui para tentar de novo.`, 15000);
+    addEventListener('online', () => location.reload(), { once: true });
     const t = document.getElementById('toast'); if (t) { t.classList.add('tap'); t.addEventListener('click', () => location.reload(), { once: true }); setTimeout(() => t.classList.remove('tap'), 12000); }
   }
   if (api.live) document.querySelector('.sim').textContent = !api.canWrite ? 'Conectado · somente leitura' : api.member ? 'Conectado · suas ações ficam salvas' : 'Você está como visitante';

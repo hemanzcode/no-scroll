@@ -58,6 +58,7 @@ export class City {
     this.resize(); this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas);
     el.addEventListener('click', (e) => this.click(e));
     await this.populate();
+    if (!this.api.live) this.toast('Modo demonstração: sem conexão com o servidor, esta cidade é de mentira. Volte e recarregue a página.');
     this.connect();
     this.last = performance.now();
     const loop = (now) => { if (!this.el) return; this.frame(Math.min(0.05, (now - this.last) / 1000)); this.last = now; this.raf = requestAnimationFrame(loop); };
