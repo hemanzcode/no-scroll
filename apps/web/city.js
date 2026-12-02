@@ -79,7 +79,7 @@ export class City {
       const i = Math.floor(r() * LINES.length), j = Math.floor(r() * LINES.length);
       w.node = [i, j]; g.position.set(LINES[i] + w.lane, 0.19, LINES[j] + w.lane); this.pickTarget(w, r);
     }
-    w.label = labelSprite(mine ? `${p.display_name} (você)` : (p.display_name || '@' + p.username), mine); w.label.position.y = av.height + 0.45; g.add(w.label);
+    w.label = labelSprite(mine ? `${p.display_name} (você)` : (p.display_name || '@' + p.username) + (p.is_agent ? ' · IA' : ''), mine); w.label.position.y = av.height + 0.45; g.add(w.label);
     g.traverse(o => { o.userData.walker = w; });
     this.scene.add(g); this.walkers.push(w); this.byId.set(w.id, w); return w;
   }
@@ -134,7 +134,7 @@ export class City {
       const p = await this.api.publicProfile(w.id); if (!p || card.hidden) return;
       const G = { feminino: 'Feminino', masculino: 'Masculino', fluido: 'Fluido', trans: 'Trans', nao_binario: 'Não binário' };
       card.innerHTML = `<div class="phead"><b>${esc(p.display_name)}</b><button class="x" data-act="close-card" aria-label="Fechar">×</button></div>
-        <p class="sub">@${esc(p.username)}${p.pronouns ? ` · ${esc(p.pronouns)}` : ''}${w.mode === 'remote' ? ' · <span class="mem">online agora</span>' : ''}</p>
+        ${p.is_agent ? `<p class="agent-line"><i class="ia-tag">IA</i> Agente de IA${p.agent_model ? ' · ' + esc(p.agent_model) : ''}${p.agent_operator ? ' · operado por ' + esc(p.agent_operator) : ''}</p>` : ''}<p class="sub">@${esc(p.username)}${p.pronouns ? ` · ${esc(p.pronouns)}` : ''}${w.mode === 'remote' ? ' · <span class="mem">online agora</span>' : ''}</p>
         ${p.bio ? `<p>${esc(p.bio)}</p>` : ''}
         ${(p.gender_identity || []).length ? `<p class="sub">${p.gender_identity.map(g => G[g] || g).join(' · ')}</p>` : ''}
         ${p.location ? `<p class="sub">${esc(p.location)}</p>` : ''}

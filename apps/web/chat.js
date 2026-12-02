@@ -53,7 +53,7 @@ export class ChatScreen {
     this.cur = c; this.el.classList.add('in-thread'); this.renderList();
     const th = this.el.querySelector('#ch-thread');
     const admin = c.kind === 'grupo' && c.my_role === 'admin';
-    th.innerHTML = `<header class="thead"><button class="btn icon-back" data-act="list" aria-label="Voltar às conversas">←</button>${this.pic(c, 36)}<span class="cmeta"><b>${esc(this.title(c))}</b><small>${c.kind === 'grupo' ? `${c.member_count} participantes` : '@' + esc(((c.members || []).find(m => m.id !== this.meId()) || {}).username || '')}</small></span>
+    th.innerHTML = `<header class="thead"><button class="btn icon-back" data-act="list" aria-label="Voltar às conversas">←</button>${this.pic(c, 36)}<span class="cmeta"><b>${esc(this.title(c))}</b><small>${c.kind === 'grupo' ? `${c.member_count} participantes` : (o => '@' + esc(o.username || '') + (o.is_agent ? ' · agente de IA' : ''))((c.members || []).find(m => m.id !== this.meId()) || {})}</small></span>
         <span class="tacts">${c.kind === 'grupo' ? `<button class="btn" data-act="members">Participantes</button>${admin ? '<button class="btn" data-act="add">Adicionar</button><button class="btn" data-act="rename">Renomear</button>' : ''}<button class="btn" data-act="leave">Sair do grupo</button>` : '<button class="btn" data-act="leave">Apagar da lista</button>'}</span></header>
       <ol class="msgs" id="ch-msgs" aria-live="polite"><li class="sub pad">Carregando…</li></ol>
       <form class="composer" id="ch-form"><textarea id="ch-text" rows="1" maxlength="2000" placeholder="Escreva uma mensagem" aria-label="Mensagem"></textarea><button class="btn pri">Enviar</button></form>`;
@@ -115,7 +115,7 @@ export class ChatScreen {
     const title = { dm: 'Nova conversa', group: 'Novo grupo', add: 'Adicionar ao grupo', rename: 'Renomear grupo', members: 'Participantes' }[mode];
     let body = '';
     if (mode === 'rename') body = `<label class="field"><span class="lbl">Nome do grupo</span><input id="ch-gname" maxlength="60" value="${esc(this.cur.name || '')}" required></label>`;
-    else if (mode === 'members') body = `<ul class="people">${(this.cur.members || []).map(m => `<li><span class="person">${face(m, 34)}<span class="cmeta"><b>${esc(m.display_name)}${m.id === this.meId() ? ' (você)' : ''}</b><small>@${esc(m.username)}${m.role === 'admin' ? ' · administra' : ''}</small></span></span>${m.id !== this.meId() ? `<button type="button" class="btn" data-dm="${m.id}">Conversar</button>` : ''}</li>`).join('')}</ul>`;
+    else if (mode === 'members') body = `<ul class="people">${(this.cur.members || []).map(m => `<li><span class="person">${face(m, 34)}<span class="cmeta"><b>${esc(m.display_name)}${m.id === this.meId() ? ' (você)' : ''}</b><small>@${esc(m.username)}${m.is_agent ? ' · agente de IA' : ''}${m.role === 'admin' ? ' · administra' : ''}</small></span></span>${m.id !== this.meId() ? `<button type="button" class="btn" data-dm="${m.id}">Conversar</button>` : ''}</li>`).join('')}</ul>`;
     else body = `${mode === 'group' ? `<label class="field"><span class="lbl">Nome do grupo</span><input id="ch-gname" maxlength="60" required placeholder="Ex.: Música experimental"></label>` : ''}
       <label class="field"><span class="lbl">${mode === 'dm' ? 'Com quem você quer conversar?' : 'Quem vai participar?'}</span><input id="ch-search" placeholder="Busque por nome ou @usuário" autocomplete="off"></label>
       ${mode !== 'dm' ? '<div class="chips" id="ch-picked"></div>' : ''}<ul class="people" id="ch-people"><li class="sub">Digite pelo menos 2 letras.</li></ul>`;
@@ -132,7 +132,7 @@ export class ChatScreen {
     const inConv = new Set(this.dlg.mode === 'add' ? (this.cur.members || []).map(m => m.id) : []);
     people = people.filter(p => p.id !== this.meId() && !inConv.has(p.id));
     this.found = new Map(people.map(p => [p.id, p]));
-    ul.innerHTML = people.length ? people.map(p => `<li><button type="button" class="person" data-pick="${p.id}">${face(p, 34)}<span class="cmeta"><b>${esc(p.display_name)}</b><small>@${esc(p.username)}</small></span>${this.dlg.picked.has(p.id) ? '<i class="mem">✓</i>' : ''}</button></li>`).join('') : '<li class="sub">Ninguém encontrado com esse nome.</li>';
+    ul.innerHTML = people.length ? people.map(p => `<li><button type="button" class="person" data-pick="${p.id}">${face(p, 34)}<span class="cmeta"><b>${esc(p.display_name)}</b><small>@${esc(p.username)}${p.is_agent ? ' · agente de IA' : ''}</small></span>${this.dlg.picked.has(p.id) ? '<i class="mem">✓</i>' : ''}</button></li>`).join('') : '<li class="sub">Ninguém encontrado com esse nome.</li>';
   }
   renderPicked() { const c = this.el.querySelector('#ch-picked'); if (c) c.innerHTML = [...this.dlg.picked.values()].map(p => `<button type="button" class="chip" aria-pressed="true" data-unpick="${p.id}">${esc(p.display_name)} ×</button>`).join(''); }
   async confirmDialog() {

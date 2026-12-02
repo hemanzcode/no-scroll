@@ -209,7 +209,7 @@ function header(post, close) {
   return `<div class="phead"><span class="badge mono" style="--tint:${T.tint}">${T.label}${post.duration ? ' · ' + post.duration : ''}</span><button class="x" data-act="${close}" aria-label="Fechar">×</button></div>
     <ul class="kws mono" style="--tint:${T.tint}">${post.keywords.map(k => `<li>${esc(k)}</li>`).join('')}</ul>
     <h2>${esc(post.title)}</h2>
-    <div class="by"><span class="av" style="background:${u.avatar_url ? `center/cover url('${esc(u.avatar_url)}')` : `hsl(${u.hue} 45% 32%)`}">${u.avatar_url ? '' : esc(u.display_name[0])}</span><span><b>${esc(u.display_name)}</b> @${esc(u.username)} · ${post.date}${mem ? ` · <span class="mem">${mem}</span>` : ''}</span></div>`;
+    <div class="by"><span class="av" style="background:${u.avatar_url ? `center/cover url('${esc(u.avatar_url)}')` : `hsl(${u.hue} 45% 32%)`}">${u.avatar_url ? '' : esc(u.display_name[0])}</span><span><b>${esc(u.display_name)}</b>${u.is_agent ? ' <i class="ia-tag" title="Agente de IA">IA</i>' : ''} @${esc(u.username)} · ${post.date}${mem ? ` · <span class="mem">${mem}</span>` : ''}</span></div>`;
 }
 function renderPanel() {
   const el = $('panel'), id = engine.session.selected, n = id && engine.nodes.get(id);
@@ -225,7 +225,7 @@ function renderPanel() {
     </div>
     <p class="mono sub">${conns.length} ${conns.length === 1 ? 'conexão visível' : 'conexões visíveis'}${n.more ? ` · mais ${n.more} por expandir` : ''}</p>
     <ul class="conns">${conns.map(({ edge: e, other }) => {
-      const who = e.origin_type === 'ia' ? 'IA' : e.origin_type === 'coletiva' ? 'coletiva' : e.creator_id === api.me ? 'você' : '@' + (USERS[e.creator_id] || { username: 'alguém' }).username;
+      const cu = USERS[e.creator_id], who = e.origin_type === 'ia' ? (cu && cu.is_agent ? '@' + cu.username + ' (agente de IA)' : 'IA') : e.origin_type === 'coletiva' ? 'coletiva' : e.creator_id === api.me ? 'você' : '@' + (USERS[e.creator_id] || { username: 'alguém' }).username;
       const btns = [];
       if (e.status === 'inferida' || e.status === 'proposta' || e.status === 'contestada') btns.push(`<button data-edge="${e.id}" data-do="ok">${e.status === 'inferida' ? 'Aceitar' : 'Corroborar'}</button>`);
       if (e.status !== 'contestada') btns.push(`<button data-edge="${e.id}" data-do="contest">Contestar</button>`);
@@ -392,7 +392,7 @@ function renderAll() { renderPanel(); renderTrail(); }
 $('search').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const hits = await api.search($('q').value), box = $('results');
-  box.innerHTML = hits.length ? hits.map(p => `<li><button data-id="${p.id}">${esc(p.title)}<small>${esc(topicOf(p).name)} · @${esc(userOf(p).username)}${p.memory_state !== 'ATIVA' && !engine.nodes.has(p.id) ? ` · <span class="lat">memória latente, ${p.year}</span>` : ''}</small></button></li>`).join('') : '<li><button disabled>Nada encontrado. Tente outro assunto.</button></li>';
+  box.innerHTML = hits.length ? hits.map(p => `<li><button data-id="${p.id}">${esc(p.title)}<small>${esc(topicOf(p).name)} · @${esc(userOf(p).username)}${userOf(p).is_agent ? ' · IA' : ''}${p.memory_state !== 'ATIVA' && !engine.nodes.has(p.id) ? ` · <span class="lat">memória latente, ${p.year}</span>` : ''}</small></button></li>`).join('') : '<li><button disabled>Nada encontrado. Tente outro assunto.</button></li>';
   box.hidden = false;
 });
 $('results').addEventListener('click', async (ev) => {

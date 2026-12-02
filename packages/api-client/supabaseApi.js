@@ -46,8 +46,8 @@ export async function connectSupabase(url, key) {
   for (const k of Object.keys(TOPICS)) delete TOPICS[k];
   for (const t of topics) TOPICS[t.id] = { name: t.name, hue: t.hue };
   for (const k of Object.keys(USERS)) delete USERS[k];
-  const addUsers = (rows) => { for (const u of rows) USERS[u.id] = { username: u.username, display_name: u.id === me ? 'Você' : u.display_name, hue: u.hue, avatar_url: u.avatar_url || null }; };
-  addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue,avatar_url').limit(500)));
+  const addUsers = (rows) => { for (const u of rows) USERS[u.id] = { username: u.username, display_name: u.id === me ? 'Você' : u.display_name, hue: u.hue, avatar_url: u.avatar_url || null, is_agent: !!u.is_agent }; };
+  addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue,avatar_url,is_agent').limit(500)));
 
   const saved = new Set();
   if (me) for (const r of ok(await sb.from('saved_posts').select('post_id'))) saved.add(r.post_id);
@@ -62,7 +62,7 @@ export async function connectSupabase(url, key) {
     if ((g.nodes || []).some(p => p.topic && !TOPICS[p.topic])) await refreshTopics();
     const nodes = (g.nodes || []).map(post);
     const missing = [...new Set(nodes.map(n => n.author_id).filter(id => !USERS[id]))];
-    if (missing.length) addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue,avatar_url').in('id', missing)));
+    if (missing.length) addUsers(ok(await sb.from('profiles').select('id,username,display_name,hue,avatar_url,is_agent').in('id', missing)));
     return { nodes, edges: g.edges || [], remaining: g.remaining || 0 };
   };
   const needAuth = () => { if (!me) throw new Error('Entrada anônima indisponível. Tente recarregar.'); if (account && account.visitor) throw accountError(); };
@@ -187,7 +187,7 @@ export async function connectSupabase(url, key) {
       return p;
     },
     publicProfile: async (id) => ok(await sb.rpc('public_profile', { p_id: id })),
-    cityPeople: async (limit = 60) => ok(await sb.from('profiles').select('id,username,display_name,hue,avatar,avatar_url').order('created_at', { ascending: false }).limit(limit)).map(p => p),
+    cityPeople: async (limit = 60) => ok(await sb.from('profiles').select('id,username,display_name,hue,avatar,avatar_url,is_agent').order('created_at', { ascending: false }).limit(limit)).map(p => p),
     channel: (name, opts) => sb.channel(name, opts),
     chat: me ? (() => {
       const listeners = new Set(); let ch = null;
@@ -206,7 +206,7 @@ export async function connectSupabase(url, key) {
         addMembers: async (id, members) => ok(await sb.rpc('chat_add_members', { p_conv: id, p_members: members })),
         rename: async (id, name) => ok(await sb.rpc('chat_rename', { p_conv: id, p_name: name })),
         leave: async (id) => ok(await sb.rpc('chat_leave', { p_conv: id })),
-        async searchPeople(q) { const c = clean(q); if (c.length < 2) return []; return ok(await sb.from('profiles').select('id,username,display_name,avatar_url,hue').or(`username.ilike.%${c}%,display_name.ilike.%${c}%`).limit(12)); },
+        async searchPeople(q) { const c = clean(q); if (c.length < 2) return []; return ok(await sb.from('profiles').select('id,username,display_name,avatar_url,hue,is_agent').or(`username.ilike.%${c}%,display_name.ilike.%${c}%`).limit(12)); },
         subscribe(f) { listeners.add(f); ensure(); return () => listeners.delete(f); },
       };
     })() : null,

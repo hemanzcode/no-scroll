@@ -222,7 +222,7 @@ export function drawCard(c, post, st = {}) {
   const by = 352;
   c.beginPath(); c.arc(40, by, 15, 0, 6.28); c.fillStyle = `hsl(${user.hue} 45% 32%)`; c.fill();
   c.font = `600 14px ${SANS}`; c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(user.display_name[0], 40, by + 1); c.textAlign = 'left';
-  c.font = `500 14px ${SANS}`; c.fillStyle = INK; c.fillText('@' + user.username, 64, by + 1);
+  c.font = `500 14px ${SANS}`; c.fillStyle = INK; c.fillText('@' + user.username + (user.is_agent ? '  · agente de IA' : ''), 64, by + 1);
   c.font = `500 10.5px ${MONO}`; spaced(c, 1); const lw = c.measureText(T.label).width;
   c.fillStyle = T.tint; c.fillText(T.label, CW - 24 - lw, by + 1); spaced(c, 0);
   icon(c, post.content_type, CW - 24 - lw - 22, by - 7, 14, T.tint);
