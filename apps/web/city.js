@@ -66,6 +66,7 @@ export class City {
     let mine = people.find(p => p.id === this.meId);
     if (!mine && this.meId) { try { const p = await this.api.myProfile(); if (p) mine = { id: p.id, username: p.username, display_name: p.display_name, avatar: p.avatar }; } catch (e) {} }
     const r = rng(42);
+    this.npcs = this.api.npcList ? await this.api.npcList().catch(() => new Map()) : new Map();
     for (const p of people) if (p.id !== this.meId) this.spawn(p, false, r);
     if (mine) this.player = this.spawn(mine, true, r);
     else { this.player = this.spawn({ id: 'visitante', username: 'visitante', display_name: 'Você', avatar: {} }, true, r); }
@@ -76,15 +77,26 @@ export class City {
     const av = createAvatar(cfg), g = av.group;
     const w = { id: p.id, p, av, g, mine, speed: 0, mode: 'npc', vel: 1.1 + r() * 0.6, wait: r() * 3, lane: (r() < 0.5 ? -1 : 1) * (WALK_OFF + (r() - 0.5) * 1.2) };
     if (mine) { g.position.set(0, 0.19, 3); g.rotation.y = Math.PI; const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 32), new THREE.MeshBasicMaterial({ color: 0xffc477, transparent: true, opacity: 0.85 })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring); }
+    else if (this.npcs && this.npcs.has(p.id)) {
+      // moradores de IA ficam na praça, à vista de quem chega
+      w.plaza = true; w.vel = 0.7 + r() * 0.3; w.wait = 2 + r() * 4;
+      // cada um ganha um canto: metade de cada lado do monumento, sem ficar atrás dele nem em cima de quem chega
+      const k = this.plazaCount = (this.plazaCount || 0) + 1, side = k % 2 ? 1 : -1, row = Math.floor((k - 1) / 2);
+      const a = (-50 + row * 26) * Math.PI / 180, d = 3.4 + (row % 2) * 0.9;
+      const x = side * Math.cos(a) * d, z = Math.sin(a) * d;
+      w.home = new THREE.Vector3(x, 0.19, z); g.position.copy(w.home); g.rotation.y = Math.atan2(-g.position.x, 3 - g.position.z);
+      this.pickTarget(w, r);
+    }
     else {
       const i = Math.floor(r() * LINES.length), j = Math.floor(r() * LINES.length);
       w.node = [i, j]; g.position.set(LINES[i] + w.lane, 0.19, LINES[j] + w.lane); this.pickTarget(w, r);
     }
-    w.label = labelSprite(mine ? `${p.display_name} (você)` : (p.display_name || '@' + p.username) + (p.is_agent ? ' · IA' : ''), mine); w.label.position.y = av.height + 0.45; g.add(w.label);
+    w.label = labelSprite(mine ? `${p.display_name} (você)` : (p.display_name || '@' + p.username) + (w.plaza ? ' · IA 💬' : p.is_agent ? ' · IA' : ''), mine); w.label.position.y = av.height + 0.45; g.add(w.label);
     g.traverse(o => { o.userData.walker = w; });
     this.scene.add(g); this.walkers.push(w); this.byId.set(w.id, w); return w;
   }
   pickTarget(w, r = Math.random) {
+    if (w.plaza) { const a = r() * Math.PI * 2, d = 0.4 + r() * 1.1; w.target = w.home.clone().add(new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d)); if (r() < 0.5) w.wait = 3 + r() * 6; return; }
     // anda pelas ruas, de cruzamento em cruzamento; às vezes entra na praça
     const [i, j] = w.node, opts = [];
     if (i > 0) opts.push([i - 1, j]); if (i < LINES.length - 1) opts.push([i + 1, j]); if (j > 0) opts.push([i, j - 1]); if (j < LINES.length - 1) opts.push([i, j + 1]);
@@ -230,6 +242,7 @@ export class City {
       if (w.mine) continue;
       const g = w.g, vis = g.position.distanceTo(cp) < far; g.visible = vis;
       if (w.mode === 'remote' && now - w.seen > 6000) { w.mode = 'npc'; w.node = [2, 2]; this.pickTarget(w); }
+      if (w.plaza && !w.mine && w.mode === 'npc' && w.wait > 0 && pl.g.position.distanceTo(g.position) < 4) { const want = Math.atan2(pl.g.position.x - g.position.x, pl.g.position.z - g.position.z); let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 3); }
       if (w.mode === 'remote') {
         const d = g.position.distanceTo(w.target); g.position.lerp(w.target, Math.min(1, dt * 8));
         let dr = w.ry - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 10);

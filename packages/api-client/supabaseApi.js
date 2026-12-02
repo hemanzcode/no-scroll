@@ -229,7 +229,14 @@ export async function connectSupabase(url, key) {
       return p;
     },
     publicProfile: async (id) => ok(await sb.rpc('public_profile', { p_id: id })),
-    cityPeople: async (limit = 60) => ok(await sb.from('profiles').select('id,username,display_name,hue,avatar,avatar_url,is_agent').order('created_at', { ascending: false }).limit(limit)).map(p => p),
+    async cityPeople(limit = 60) {
+      // os mais recentes e, sempre, os moradores de IA (que são os perfis mais antigos)
+      const cols = 'id,username,display_name,hue,avatar,avatar_url,is_agent';
+      const recent = ok(await sb.from('profiles').select(cols).not('username', 'like', 'explorador\\_%').order('created_at', { ascending: false }).limit(limit));
+      const npcs = await this.npcList(), missing = [...npcs.keys()].filter(id => !recent.some(p => p.id === id));
+      const extra = missing.length ? ok(await sb.from('profiles').select(cols).in('id', missing)) : [];
+      return [...extra, ...recent];
+    },
     channel: (name, opts) => sb.channel(name, opts),
     chat: me ? (() => {
       const listeners = new Set(); let ch = null;
