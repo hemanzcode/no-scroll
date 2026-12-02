@@ -17,6 +17,9 @@ export const WALK_OFF = ROAD / 2 + SIDE / 2; // pedestres andam no meio da calç
 // Terreno da obra coletiva: quarteirão logo a leste da praça, 19 m x 19 m, entrada virada para a praça (x = 0)
 export const LOT_BLOCK = [1, 0], LOT_SIZE = 19;
 export const LOT = { x0: LOT_BLOCK[0] * P - LOT_SIZE / 2, z0: LOT_BLOCK[1] * P - LOT_SIZE / 2, size: LOT_SIZE };
+// Central de energia: quarteirão logo ao sul do terreno
+export const POWER_BLOCK = [1, 1];
+export const POWER = { x: POWER_BLOCK[0] * P, z: POWER_BLOCK[1] * P };
 
 function canvasTex(w, h, draw, repeat = true) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'), w, h);
@@ -140,6 +143,7 @@ export function buildCity(scene, renderer, { mobile }) {
     const cx = bx * P, cz = bz * P;
     if (bx === 0 && bz === 0) continue; // praça
     if (bx === LOT_BLOCK[0] && bz === LOT_BLOCK[1]) { r(); r(); continue; } // terreno da obra coletiva
+    if (bx === POWER_BLOCK[0] && bz === POWER_BLOCK[1]) { r(); r(); continue; } // central de energia
     const central = Math.abs(bx) + Math.abs(bz) <= 1;
     const lots = r() < 0.35 ? [[0, 0, inner, inner]] : r() < 0.5 ? [[-inner / 4, 0, inner / 2 - 0.6, inner], [inner / 4, 0, inner / 2 - 0.6, inner]]
       : [[-inner / 4, -inner / 4, inner / 2 - 0.6, inner / 2 - 0.6], [inner / 4, -inner / 4, inner / 2 - 0.6, inner / 2 - 0.6], [-inner / 4, inner / 4, inner / 2 - 0.6, inner / 2 - 0.6], [inner / 4, inner / 4, inner / 2 - 0.6, inner / 2 - 0.6]];
@@ -201,6 +205,58 @@ export function buildCity(scene, renderer, { mobile }) {
     for (let k = 0; k < 5; k++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 8, 1, false, 0, Math.PI), tile); m.rotation.z = Math.PI / 2; m.position.set(px, 0.3 + k * 0.06, z0 + 10.5); pile.add(m); }
     pile.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(pile);
     colliders.push({ x0: px - 1.3, x1: px + 1.3, z0: z0 + 1, z1: z0 + 10.9 });
+  }
+
+  // ---------- central de energia ----------
+  const power = new THREE.Group(); power.name = 'central';
+  {
+    const { x: cx, z: cz } = POWER, size = 18;
+    const conc = new THREE.MeshStandardMaterial({ color: 0x5d6068, roughness: 0.9 }), metal = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.35, metalness: 0.8 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1f2329, roughness: 0.6, metalness: 0.4 }), copper = new THREE.MeshStandardMaterial({ color: 0xc27a3a, roughness: 0.35, metalness: 0.9 });
+    const glow = new THREE.MeshStandardMaterial({ color: 0x9fe8ff, emissive: 0x4fd2ff, emissiveIntensity: 2.4 });
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(size, 0.12, size), conc); pad.position.set(cx, 0.24, cz); pad.receiveShadow = true; power.add(pad);
+    // alambrado
+    const fenceM = new THREE.MeshStandardMaterial({ color: 0x8c949e, metalness: 0.6, roughness: 0.4, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+    for (const [w, d, ox, oz] of [[size, 0.04, 0, size / 2], [size, 0.04, 0, -size / 2], [0.04, size, size / 2, 0], [0.04, size, -size / 2, 0]]) {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(w, 2.4, d), fenceM); f.position.set(cx + ox, 1.4, cz + oz); power.add(f);
+      colliders.push({ x0: cx + ox - w / 2 - 0.1, x1: cx + ox + w / 2 + 0.1, z0: cz + oz - d / 2 - 0.1, z1: cz + oz + d / 2 + 0.1 });
+    }
+    // transformadores
+    for (let i = 0; i < 3; i++) {
+      const t = new THREE.Group(), bx2 = cx - 5 + i * 5, bz2 = cz + 5;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 1.8), dark); body.position.y = 1.5; t.add(body);
+      for (let k = -1; k <= 1; k++) { const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2, 1.9), metal); fin.position.set(k * 0.5, 1.5, 0); t.add(fin); }
+      for (let k = -1; k <= 1; k++) { const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.8, 8), copper); ins.position.set(k * 0.7, 3.1, 0); t.add(ins); }
+      t.position.set(bx2, 0, bz2); t.traverse(o => { if (o.isMesh) o.castShadow = true; }); power.add(t);
+      colliders.push({ x0: bx2 - 1.4, x1: bx2 + 1.4, z0: bz2 - 1, z1: bz2 + 1 });
+    }
+    // duas bobinas altas com coroa brilhante
+    power.userData.coils = [];
+    for (const [ox, oz] of [[-4.5, -3.5], [4.5, -3.5]]) {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 1, 16), conc); base.position.y = 0.8; g.add(base);
+      const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 6, 20, 1, true), copper); coil.position.y = 4.3; g.add(coil);
+      for (let k = 0; k < 14; k++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.04, 6, 24), copper); ring.rotation.x = Math.PI / 2; ring.position.y = 1.6 + k * 0.42; g.add(ring); }
+      const top = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.32, 12, 28), metal); top.rotation.x = Math.PI / 2; top.position.y = 7.6; g.add(top);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), glow); orb.position.y = 8.1; g.add(orb);
+      const L = new THREE.PointLight(0x6fdcff, 10, 22, 1.6); L.position.y = 8.3; g.add(L);
+      g.position.set(cx + ox, 0.18, cz + oz); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); power.add(g);
+      power.userData.coils.push({ orb, L });
+      colliders.push({ x0: cx + ox - 1.3, x1: cx + ox + 1.3, z0: cz + oz - 1.3, z1: cz + oz + 1.3 });
+    }
+    // placa
+    const tex = canvasTex(512, 160, (c, w, h) => { c.fillStyle = '#071018'; c.fillRect(0, 0, w, h); c.strokeStyle = '#4fd2ff'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16); c.fillStyle = '#9fe8ff'; c.font = 'bold 58px sans-serif'; c.textAlign = 'center'; c.fillText('CENTRAL DE ENERGIA', w / 2, 100); }, false);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4, 1.25), new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.5, side: THREE.DoubleSide }));
+    sign.position.set(cx, 3.4, cz - size / 2 - 0.1); sign.rotation.y = Math.PI; power.add(sign);
+    for (const dx of [-1.8, 1.8]) { const p2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.4, 0.12), metal); p2.position.set(cx + dx, 1.9, cz - size / 2 - 0.1); power.add(p2); }
+    // cabo aéreo até o terreno: postes atravessando a rua
+    const zA = cz - size / 2 - 0.6, zB = LOT.z0 + LOT.size + 0.9, xC = cx + 6;
+    const poles = [[xC, zA], [xC, zB]], sag = [[xC, zA, 7], [xC, (zA + zB) / 2, 5.6], [xC, zB, 7]];
+    for (const [px2, pz2] of poles) { const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 7, 8), new THREE.MeshStandardMaterial({ color: 0x5b4632, roughness: 0.9 })); pl.position.set(px2, 3.7, pz2); pl.castShadow = true; power.add(pl); colliders.push({ x0: px2 - 0.2, x1: px2 + 0.2, z0: pz2 - 0.2, z1: pz2 + 0.2 }); }
+    const cable = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sag.map(([a, b2, y]) => new THREE.Vector3(a, y, b2))), 24, 0.04, 6), dark); power.add(cable);
+    const glowLine = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sag.map(([a, b2, y]) => new THREE.Vector3(a, y + 0.06, b2))), 24, 0.025, 6), glow); power.add(glowLine);
+    power.userData.glow = glow;
+    scene.add(power);
   }
   const meshes = [];
   for (const s of styles) if (byStyle[s].length) { const m = new THREE.Mesh(mergeGeometries(byStyle[s]), mats[s]); m.castShadow = m.receiveShadow = true; scene.add(m); meshes.push(m); }
@@ -296,7 +352,7 @@ export function buildCity(scene, renderer, { mobile }) {
   cars.forEach(placeCar);
 
   return {
-    colliders, lampSpots, moon,
+    colliders, lampSpots, moon, power,
     update(dt, focus, avoid) {
       for (const car of cars) {
         // freia se alguém está logo à frente na faixa
@@ -308,6 +364,7 @@ export function buildCity(scene, renderer, { mobile }) {
         if (car.s > HALF + 20) car.s = -HALF - 20; if (car.s < -HALF - 20) car.s = HALF + 20;
         placeCar(car);
       }
+      if (power.userData.coils) { const t = performance.now() / 1000; for (const [i, c] of power.userData.coils.entries()) { const k = 0.75 + 0.25 * Math.sin(t * 3.1 + i * 2) + (Math.random() < 0.02 ? 0.8 : 0); c.L.intensity = 10 * k * (power.userData.level ?? 1); c.orb.scale.setScalar(0.9 + 0.2 * k); } }
       if (moon.castShadow && focus) { moon.position.set(focus.x - 60, 90, focus.z + 40); moon.target.position.set(focus.x, 0, focus.z); moon.target.updateMatrixWorld(); }
     },
   };

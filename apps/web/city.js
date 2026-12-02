@@ -49,7 +49,7 @@ export class City {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1400);
     this.world = buildCity(this.scene, r, { mobile: this.mobile }); this.buildings = this.world.colliders;
-    this.obras = new CityBuilds(this.scene, this.mobile); this.reloadBuilds(); this.buildPoll = setInterval(() => this.reloadBuilds(), 90000);
+    this.obras = new CityBuilds(this.scene, this.mobile); this.reloadBuilds(); this.reloadScreen(); this.buildPoll = setInterval(() => this.reloadBuilds(), 90000); this.screenPoll = setInterval(() => this.reloadScreen(), 30000);
     if (!this.mobile) {
       this.composer = new EffectComposer(r); this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.5, 0.82); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
@@ -75,6 +75,7 @@ export class City {
     const r = rng(42);
     this.npcs = this.api.npcList ? await this.api.npcList().catch(() => new Map()) : new Map();
     for (const p of people) if (p.id !== this.meId) this.spawn(p, false, r);
+    this.savedPos = await this.loadPos(mine ? mine.id : null);
     if (mine) this.player = this.spawn(mine, true, r);
     else { this.player = this.spawn({ id: 'visitante', username: 'visitante', display_name: 'Você', avatar: {} }, true, r); }
     this.updateOnline();
@@ -83,7 +84,7 @@ export class City {
     const cfg = hasAvatar(p.avatar) ? normalize(p.avatar) : randomAvatar(p.id);
     const av = createAvatar(cfg), g = av.group;
     const w = { id: p.id, p, av, g, mine, speed: 0, mode: 'npc', vel: 1.1 + r() * 0.6, wait: r() * 3, lane: (r() < 0.5 ? -1 : 1) * (WALK_OFF + (r() - 0.5) * 1.2) };
-    if (mine) { g.position.set(0, 0.19, 3); g.rotation.y = Math.PI; const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 32), new THREE.MeshBasicMaterial({ color: 0xffc477, transparent: true, opacity: 0.85 })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring); }
+    if (mine) { const sp = this.savedPos; g.position.set(sp ? sp.x : 0, 0.19, sp ? sp.z : 3); g.rotation.y = sp ? sp.ry : Math.PI; if (sp) this.cam.yaw = sp.ry + Math.PI; const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 32), new THREE.MeshBasicMaterial({ color: 0xffc477, transparent: true, opacity: 0.85 })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring); }
     else if (this.npcs && this.npcs.has(p.id)) {
       // moradores de IA começam na praça, à vista de quem chega, e depois saem andando pela cidade
       w.ai = true; w.vel = 0.8 + r() * 0.4; w.wait = 6 + r() * 20;
@@ -199,7 +200,7 @@ export class City {
     try {
       const ch = this.ch = this.api.channel('cidade', { config: { broadcast: { self: false }, presence: { key: this.player.id } } });
       ch.on('broadcast', { event: 'pos' }, ({ payload }) => this.remote(payload));
-      ch.on('broadcast', { event: 'obra' }, () => this.reloadBuilds());
+      ch.on('broadcast', { event: 'obra' }, () => { this.reloadBuilds(); this.reloadScreen(); });
       ch.on('presence', { event: 'sync' }, () => { const st = ch.presenceState(); this.online = new Map(Object.keys(st).map(k => [k, true])); this.updateOnline(); });
       ch.on('presence', { event: 'leave' }, ({ key }) => { const w = this.byId.get(key); if (w && !w.mine) { w.mode = 'npc'; w.speed = 0; this.pickTarget(w); } });
       ch.subscribe((status) => { if (status === 'SUBSCRIBED') { ch.track({ at: Date.now() }); this.live = true; this.send(true); } });
@@ -240,6 +241,9 @@ export class City {
         const w = this.byId.get(r.npc), nm = r.name; R.last = performance.now();
         let buildNote = null;
         if (r.build) { if (r.build.error) buildNote = `${nm} tentou construir, mas: ${r.build.error}`; else { buildNote = `🧱 ${nm} construiu “${r.build.title}” (${r.build.count} ${r.build.count === 1 ? 'peça' : 'peças'}).`; this.reloadBuilds(true); } }
+        if (r.screen || r.build) this.reloadScreen();
+        if (r.screen) buildNote = [buildNote, `🖥️ ${nm} escreveu na tela: “${r.screen}”`].filter(Boolean).join('\n');
+        if (r.project && !r.project.error) buildNote = [buildNote, `📐 Novo projeto da turma: “${r.project.title}”.`].filter(Boolean).join('\n');
         const note = (() => {
         if (r.action === 'seguir' && !R.following.includes(r.npc)) {
           if (R.following.length >= 5) return `${nm} quis vir, mas o rolê já tem 5 moradores.`;
@@ -272,11 +276,54 @@ export class City {
     this.role = { grp: null, following: [], last: 0 }; this.updateRole();
   }
 
+
+  // ---------- onde você parou ----------
+  async loadPos(id) {
+    if (!id || id === 'visitante') return null;
+    let local = null; try { local = JSON.parse(localStorage.getItem('noscroll.citypos.' + id) || 'null'); } catch (e) {}
+    let remote = null; try { remote = this.api.myCityPos ? await this.api.myCityPos() : null; } catch (e) {}
+    const best = [local, remote].filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.z)).sort((a, b) => (b.t || 0) - (a.t || 0))[0];
+    if (!best) return null; const v = new THREE.Vector3(best.x, 0.19, best.z); this.collide(v);
+    return { x: v.x, z: v.z, ry: best.ry || 0 };
+  }
+  savePos(force) {
+    const pl = this.player; if (!pl || pl.id === 'visitante') return;
+    const now = performance.now(), g = pl.g, last = this.lastPos;
+    const moved = !last || Math.hypot(g.position.x - last.x, g.position.z - last.z) > 0.3 || Math.abs(g.rotation.y - last.ry) > 0.2;
+    if (!force && (!moved || now - (this.posSavedAt || 0) < 2000)) return;
+    const p = { x: +g.position.x.toFixed(2), z: +g.position.z.toFixed(2), ry: +g.rotation.y.toFixed(2), t: Math.floor(Date.now() / 1000) };
+    this.lastPos = p; this.posSavedAt = now;
+    try { localStorage.setItem('noscroll.citypos.' + pl.id, JSON.stringify(p)); } catch (e) {}
+    if (this.api.saveCityPos && (force || now - (this.posSentAt || 0) > 20000)) { this.posSentAt = now; this.api.saveCityPos(p.x, p.z, p.ry).catch(() => {}); }
+  }
+  // ---------- tela do computador e energia ----------
+  async reloadScreen() {
+    if (!this.obras || !this.api.cityScreen) return;
+    try {
+      const [lines, energy, project] = await Promise.all([this.api.cityScreen(), this.api.cityEnergy(), this.api.cityProject()]);
+      this.energy = energy; this.obras.setScreen({ lines, energy, project });
+      if (this.world.power) this.world.power.userData.level = energy ? 0.35 + 0.65 * energy.amount / energy.cap : 1;
+      const e = this.el && this.el.querySelector('.build-panel [data-energy]'); if (e && energy) e.textContent = `⚡ ${energy.amount}/${energy.cap} kWh na central`;
+    } catch (err) { console.warn('tela', err); }
+  }
   // ---------- obra coletiva ----------
   async reloadBuilds(announce) {
     if (!this.api.cityBuilds || !this.obras) return;
-    try { this.obras.set(await this.api.cityBuilds()); const c = this.el && this.el.querySelector('.build-panel [data-count]'); if (c) c.textContent = `${this.obras.pieces()} de 800 peças no terreno`; } catch (e) { console.warn('obras', e); }
+    try { const list = await this.api.cityBuilds(); this.workers(list); this.obras.set(list); const c = this.el && this.el.querySelector('.build-panel [data-count]'); if (c) c.textContent = `${this.obras.pieces()} de 1200 peças no terreno`; } catch (e) { console.warn('obras', e); }
     if (announce && this.live && this.ch) this.ch.send({ type: 'broadcast', event: 'obra', payload: {} }).catch?.(() => {});
+  }
+  workers(list) {
+    // obra nova de um morador de IA: ele vai até o terreno e fica trabalhando perto das peças por um tempo
+    const seen = this.seenBuilds; this.seenBuilds = new Set(list.map(b => b.id)); if (!seen) return;
+    for (const b of list) {
+      if (seen.has(b.id) || !b.is_agent || Date.now() - new Date(b.created_at).getTime() > 5 * 60 * 1000) continue;
+      const w = this.walkers.find(x => x.p.username === b.author_username); if (!w || w.mode !== 'npc') continue;
+      const ps = b.pieces || []; if (!ps.length) continue;
+      const cx = ps.reduce((a, p) => a + p.x, 0) / ps.length, cz = ps.reduce((a, p) => a + p.z, 0) / ps.length;
+      const at = this.obras.world(Math.max(0.5, Math.min(18.5, cx - 2)), 0, Math.max(0.5, Math.min(18.5, cz)));
+      if (!w.follow && w.g.position.distanceTo(at) > 25) w.g.position.set(LOT.x0 - 1.5, 0.19, LOT.z0 + LOT.size / 2); // chega pela entrada
+      w.workAt = at; w.workT = 40; w.talkWith = null;
+    }
   }
   showBuild(b) {
     const card = this.el.querySelector('.pcard'); card.hidden = false;
@@ -301,7 +348,8 @@ export class City {
       <label>Material <select name="mat">${opts(MATERIAL_NAMES, st.mat)}</select></label>
       <label>Andar <select name="floor">${opts({ 0: 'Térreo', 1: '1º andar (3 m)', 2: '2º andar (6 m)', 3: '3º andar (9 m)' }, String(st.floor))}</select></label>
       <div class="au-row"><button class="btn pri" data-act="build-place">Colocar aqui</button><button class="btn" data-act="build-undo" ${this.myPieces && this.myPieces.length ? '' : 'disabled'}>Desfazer</button></div>
-      <p class="sub mono" data-count>${this.obras.pieces()} de 800 peças no terreno</p>`;
+      <p class="sub mono" data-energy>${this.energy ? `⚡ ${this.energy.amount}/${this.energy.cap} kWh na central` : ''}</p>
+      <p class="sub mono" data-count>${this.obras.pieces()} de 1200 peças no terreno</p>`;
     pnl.onchange = (e) => { const f = e.target.name; if (f === 'kind') { st.kind = e.target.value; const m = PRESETS[st.kind].m; if (m !== 'luz') { st.mat = m; pnl.querySelector('[name=mat]').value = m; } } if (f === 'mat') st.mat = e.target.value; if (f === 'floor') st.floor = +e.target.value; };
     pnl.hidden = false;
   }
@@ -310,13 +358,13 @@ export class City {
     const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), along = Math.abs(dir.x) > Math.abs(dir.z);
     const dist = pr.f === 'telhado' || st.kind === 'piso' ? 2.6 : 1.6;
     const at = this.obras.local(pl.position.clone().addScaledVector(dir, dist)), snap = (v) => Math.round(v * 2) / 2;
-    const piece = { f: pr.f, m: pr.f === 'luz' ? 'luz' : st.mat, x: snap(at.x), z: snap(at.z), y: st.floor * 3 + (pr.lift || 0), l: pr.l || 0.3, a: pr.a || 0.3, p: pr.p || 0.3, r: along && pr.f !== 'telhado' ? 90 : 0 };
+    const piece = { f: pr.f, m: pr.f === 'luz' ? 'luz' : pr.f === 'tela' ? 'preto' : st.mat, x: snap(at.x), z: snap(at.z), y: st.floor * 3 + (pr.lift || 0), l: pr.l || 0.3, a: pr.a || 0.3, p: pr.p || 0.3, r: along && pr.f !== 'telhado' ? 90 : 0 };
     if (pr.f === 'telhado' && along) piece.r = 90;
-    const title = `${pr.label}${pr.f === 'luz' ? '' : ' de ' + MATERIAL_NAMES[piece.m].toLowerCase()}`;
+    const title = pr.f === 'tela' ? 'Tela' : `${pr.label}${pr.f === 'luz' ? '' : ' de ' + MATERIAL_NAMES[piece.m].toLowerCase()}`;
     btn.disabled = true;
     try {
       const r = await this.api.buildAdd(title, [piece]);
-      (this.myPieces ||= []).push(r.id); this.reloadBuilds(true);
+      (this.myPieces ||= []).push(r.id); this.reloadBuilds(true); this.reloadScreen();
       const u = this.el.querySelector('[data-act=build-undo]'); if (u) u.disabled = false;
     } catch (e) { this.toast(e.message || 'Não foi possível construir aqui.'); }
     finally { btn.disabled = false; }
@@ -354,7 +402,7 @@ export class City {
       const want = Math.atan2(dir.x, dir.z); let d = want - pl.g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); pl.g.rotation.y += d * Math.min(1, dt * 12);
       pl.speed = run ? 1 : 0.75 * mag + 0.25;
     } else pl.speed = 0;
-    pl.av.update(dt, pl.speed); this.send();
+    pl.av.update(dt, pl.speed); this.send(); this.savePos();
     if (this.obras) { const inLot = this.obras.inside(pl.g.position, 1.5) && this.player.id !== 'visitante'; if (inLot !== this.inLot) { this.inLot = inLot; this.el.querySelector('.build-btn').hidden = !inLot; if (!inLot) this.el.querySelector('.build-panel').hidden = true; else if (!this.lotHello) { this.lotHello = true; this.toast('Você chegou ao Terreno coletivo. Construa com o botão 🧱 ou chame os moradores para ajudar.'); } } }
 
     // os outros: andam sozinhos ou seguem quem está online
@@ -367,6 +415,14 @@ export class City {
       if (w.mine) continue;
       const g = w.g, vis = g.position.distanceTo(cp) < far; g.visible = vis;
       if (w.mode === 'remote' && now - w.seen > 6000) { w.mode = 'npc'; w.node = [2, 2]; this.pickTarget(w); }
+      if (w.workT > 0 && w.mode === 'npc' && !w.chatting) {
+        w.workT -= dt; const to = w.workAt.clone().sub(g.position); to.y = 0; const d = to.length();
+        if (d > 0.5) { to.multiplyScalar(1 / d); const before = g.position.clone(); g.position.addScaledVector(to, Math.min(d, 2.4 * dt)); this.collide(g.position, 0.3); if (g.position.distanceTo(before) < 0.01) g.position.copy(w.workAt); const want = Math.atan2(to.x, to.z); let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 6); w.speed = 0.7; }
+        else { w.speed = 0; g.rotation.y += Math.sin(performance.now() / 600) * dt * 0.6; }
+        if (w.workT <= 0) { w.workAt = null; w.wait = 1; }
+        if (vis) w.av.update(dt, w.speed);
+        continue;
+      }
       if (w.follow && w.mode === 'npc') {
         // no rolê: anda junto, um pouco atrás de você
         const idx = this.role.following.indexOf(w.id), n = this.role.following.length;
@@ -421,7 +477,7 @@ export class City {
   }
   resize() { const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); if (this.composer) { this.composer.setSize(w, h); this.composer.setPixelRatio(this.renderer.getPixelRatio()); } }
   close() {
-    cancelAnimationFrame(this.raf); clearInterval(this.buildPoll); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKey); removeEventListener('blur', this.onBlur);
+    this.savePos(true); cancelAnimationFrame(this.raf); clearInterval(this.buildPoll); clearInterval(this.screenPoll); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKey); removeEventListener('blur', this.onBlur);
     try { this.ch && this.ch.unsubscribe(); } catch (e) {}
     this.ro.disconnect(); this.renderer.dispose(); this.el.remove(); this.el = null; this.onClose && this.onClose();
   }

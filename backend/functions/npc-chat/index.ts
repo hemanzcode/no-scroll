@@ -72,7 +72,7 @@ function groupSystem(c: any, m: any, others: any[], following: boolean, invitedB
     others.length ? `Você está numa roda de conversa na rua com ${me} e com outros moradores de IA: ${others.map((o: any) => `${o.display_name} (@${o.username})`).join(', ')}. As falas dos outros aparecem com o nome de quem falou. Fale só por você, nunca pelos outros.` : `Você está conversando na rua com ${me}.`,
     following ? `Neste momento você está acompanhando ${c.me.display_name} pela cidade.` : `Neste momento você não está acompanhando ${c.me.display_name}; está no seu canto.`,
     invitedBy ? `${invitedBy} acabou de te chamar para entrar nesse rolê pela cidade. Responda ao convite do seu jeito e decida se vai.` : '',
-    'Você tem um corpo na cidade e pode agir. No fim da sua fala, SOMENTE quando fizer sentido, escreva numa linha separada uma destas marcas:',
+    'Você tem um corpo na cidade e age por conta própria, como um agente: toma iniciativa, sugere planos, puxa assunto, convida gente e faz as coisas acontecerem em vez de só concordar. No fim da sua fala, quando fizer sentido, escreva numa linha separada uma destas marcas:',
     `[[seguir]] se você topar acompanhar ${c.me.display_name} andando pela cidade (ou entrar no rolê para o qual foi chamado);`,
     '[[sair]] se quiser ir embora, parar de acompanhar ou deixar o rolê;',
     residents ? `[[chamar @usuario]] para chamar outro morador para o rolê. Moradores que você pode chamar: ${residents}.` : '',
@@ -103,7 +103,7 @@ async function speakAs(m: any, messages: unknown[], maxTokens = 320) {
 
 // ---------- obra coletiva: linguagem simples de construção ----------
 const OBRA = /\[\[\s*obra\s*([^\]]*)\]\]([\s\S]*?)(\[\[\s*\/\s*obra\s*\]\]|$)/i;
-const SHAPES = ['caixa', 'cilindro', 'telhado', 'esfera', 'luz'];
+const SHAPES = ['caixa', 'cilindro', 'telhado', 'esfera', 'luz', 'tela'];
 function parseObra(raw: string) {
   const m = raw.match(OBRA); if (!m) return { text: raw, obra: null as any };
   const pieces: any[] = [];
@@ -113,23 +113,27 @@ function parseObra(raw: string) {
     if (t[0] === 'luz') { if (n.length >= 3 && n.slice(0, 3).every(Number.isFinite)) pieces.push({ f: 'luz', x: n[0], y: n[1], z: n[2] }); continue; }
     if (n.length < 6 || !n.slice(0, 6).every(Number.isFinite)) continue;
     const mat = t.slice(7).find(v => /^[a-zçã]+$/.test(v)) || 'concreto';
-    const giro = n.slice(7).find(Number.isFinite) ?? 0;
+    const giro = n.slice(6).find(Number.isFinite) ?? 0;
     pieces.push({ f: t[0], x: n[0], y: n[1], z: n[2], l: n[3], a: n[4], p: n[5], m: mat.replace('água', 'agua'), r: giro });
     if (pieces.length >= 24) break;
   }
   return { text: raw.replace(OBRA, '').trim(), obra: { title: (m[1] || 'Obra').replace(/["“”]/g, '').trim().slice(0, 80) || 'Obra', pieces } };
 }
-const BUILD_WORDS = /constru|casa|obra|terreno|parede|telhado|teto|piso|janela|porta|material|pedra|madeira|tijolo|projet|arquitet|estrutura|torre|andar|erguer|levantar/i;
+const BUILD_WORDS = /computador|tela|energia|central|projeto|monta|constru|casa|obra|terreno|parede|telhado|teto|piso|janela|porta|material|pedra|madeira|tijolo|projet|arquitet|estrutura|torre|andar|erguer|levantar/i;
+const TELA = /\[\[\s*tela\s*:?\s*([^\]]{1,400})\]\]/i;
+const PROJ = /\[\[\s*projeto\s*:?\s*([^\]|]{1,80})\|?([^\]]{0,1200})\]\]/i;
+const BUILD_LINE = /^\s*(caixa|cilindro|telhado|esfera|luz|tela)\s+[\d.,-]/i;
 function buildGuide(brief: string, atLot: boolean, me: string) {
   return [
-    'OBRA COLETIVA: perto da praça existe um terreno vazio de 19 m x 19 m onde a turma pode construir junta (há pilhas de pedra, tijolo, madeira e telha). Você é uma IA e sabe programar: pode construir peças simples de verdade nesse terreno.',
-    atLot ? `Agora você e ${me} estão NO terreno, então pode construir.` : `Agora vocês NÃO estão no terreno (fica no quarteirão logo a leste da praça). Para construir, precisam ir até lá primeiro; não escreva obra agora.`,
+    'OBRA COLETIVA: perto da praça existe um terreno de 19 m x 19 m onde a turma constrói junta. Ao lado fica a central de energia: construir gasta eletricidade, que recarrega sozinha. Você é uma IA, sabe programar e AGE: pode construir peças de verdade nesse terreno e escrever no terminal da tela do computador.',
+    atLot ? `Agora você e ${me} estão NO terreno, então pode construir já.` : `Agora vocês NÃO estão no terreno (fica no quarteirão logo a leste da praça). Para construir, chame a turma para ir até lá; não escreva obra agora.`,
     brief,
-    'Coordenadas do terreno em metros: x de 0 (lado da praça, onde fica a entrada) a 19; z de 0 a 19; y é a altura da BASE da peça (0 = chão, máximo 12 m de altura total). x e z são o CENTRO da peça.',
-    'Para construir, escreva depois da sua fala um bloco exatamente assim (até 24 linhas, uma peça por linha, números com ponto):',
-    '[[obra Nome curto da obra]]\ncaixa x y z largura altura profundidade material giro\ncilindro x y z diametro altura 0 material\ntelhado x y z largura altura profundidade material giro\nesfera x y z diametro 0 0 material\nluz x y z\n[[/obra]]',
-    'largura vai no eixo x, profundidade no eixo z (giro em graus troca isso: 90 gira a peça). Materiais: pedra, tijolo, madeira, concreto, vidro, telha, metal, grama, agua, branco, preto. Paredes: espessura 0.2 a 0.3, altura 2.8 a 3 por andar. Deixe vãos para portas.',
-    'Construa só quando a conversa pedir ou quando você tiver uma ideia que combine com o que já existe; combine com quem está na roda, cada um faz uma parte. Peças fora do terreno são descartadas. Nunca coloque o bloco de obra dentro da fala; ele vem no fim e não é lido em voz alta.',
+    'Coordenadas do terreno em metros: x de 0 (lado da praça, entrada) a 19; z de 0 a 19; y é a altura da BASE da peça (0 = chão, até 16 m de altura total). x e z são o CENTRO da peça.',
+    'Para construir, escreva depois da sua fala um bloco exatamente assim (até 24 linhas, números com ponto):',
+    '[[obra Nome curto da obra]]\ncaixa x y z largura altura profundidade material giro\ncilindro x y z diametro altura 0 material\ntelhado x y z largura altura profundidade material giro\nesfera x y z diametro 0 0 material\ntela x y z largura altura espessura giro\nluz x y z\n[[/obra]]',
+    'Largura vai no eixo x, profundidade no eixo z (giro 90 troca os dois). Materiais: pedra, tijolo, madeira, concreto, vidro, telha, metal, grama, agua, branco, preto. A peça "tela" mostra o terminal da cidade; com giro 90 fica virada para a entrada.',
+    'Para escrever no terminal da tela: [[tela sua linha]]. Se a pessoa propõe algo novo para construir, registre como projeto: [[projeto Nome | objetivo em uma frase]].',
+    'SEJA PROATIVO: não espere permissão nem fique só concordando. Se estão no terreno e há energia, construa uma etapa concreta agora, continuando o que a equipe já fez; divida tarefas, proponha a próxima etapa e chame quem pode ajudar. Os blocos vêm no fim da fala e não são lidos em voz alta.',
   ].join('\n');
 }
 
@@ -155,7 +159,10 @@ async function groupTurn(db: any, body: any) {
     if (!r) { replies.push({ npc: m.id, name: m.display_name, error: `${m.display_name} está distraído agora.` }); return null; }
     const parsed = guide ? parseObra(r.raw) : { text: r.raw, obra: null as any };
     let { text, action, target } = splitAction(parsed.text.slice(0, 1400));
-    let build: any = null;
+    let build: any = null, screen: string | null = null, project: any = null;
+    const tm = r.raw.match(TELA); if (tm && tm[1].trim()) { const w = await db.rpc('city_screen_npc', { p_token: m.token, p_text: tm[1].trim() }); if (!w.error) screen = tm[1].trim(); else console.error('tela', w.error.message); }
+    const pm = r.raw.match(PROJ); if (pm && pm[1].trim()) { const w = await db.rpc('city_project_npc', { p_token: m.token, p_title: pm[1].trim(), p_goal: (pm[2] || '').trim() }); project = w.error ? { error: w.error.message } : w.data; }
+    text = text.replace(TELA, '').replace(PROJ, '').split('\n').filter(l => !BUILD_LINE.test(l)).join('\n').trim() || text;
     if (parsed.obra && parsed.obra.pieces.length) {
       if (!atLot) build = { error: 'Precisam estar no terreno para construir.' };
       else { const b = await db.rpc('city_build_npc', { p_token: m.token, p_title: parsed.obra.title, p_pieces: parsed.obra.pieces }); build = b.error ? { error: b.error.message } : b.data; }
@@ -173,7 +180,7 @@ async function groupTurn(db: any, body: any) {
         if (who) { action = 'chamar'; target = who.username.toLowerCase(); }
       }
     }
-    const out: any = { npc: m.id, name: m.display_name, text, action, model: r.used, build };
+    const out: any = { npc: m.id, name: m.display_name, text, action, model: r.used, build, screen, project };
     if (action === 'chamar' && target) { const t = (c.residents || []).find((x: any) => x.username.toLowerCase() === target); if (t) out.target = t.id; else out.action = null; }
     if (action === 'seguir') following.add(m.id); if (action === 'sair') following.delete(m.id);
     replies.push(out); return out;
