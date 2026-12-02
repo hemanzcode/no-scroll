@@ -21,7 +21,6 @@ const FALLBACK: Array<[string, string]> = [
   ['groq', 'llama-3.1-8b-instant'], ['groq', 'llama-3.3-70b-versatile'],
   ['openrouter', 'meta-llama/llama-3.3-70b-instruct:free'], ['github', 'meta/Llama-3.3-70B-Instruct'],
 ];
-const DAILY_LIMIT = 60;
 
 function extras(model: string) {
   if (model.includes('qwen3')) return { reasoning_format: 'hidden' };
@@ -53,58 +52,41 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
   try {
-    let secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-    if (!secret) { try { const k = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}'); secret = k.default || Object.values(k)[0] as string || ''; } catch (_) { /* sem chave */ } }
-    const admin = createClient(Deno.env.get('SUPABASE_URL')!, secret, { auth: { persistSession: false } });
-    const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-    const { data: { user } } = await admin.auth.getUser(jwt);
-    if (!user || user.is_anonymous) return json({ error: 'Crie sua conta para conversar com os moradores da cidade.', needAccount: true }, 401);
+    // Age com o login de quem está conversando; o banco confere conta, limite e grava a conversa.
+    const auth = req.headers.get('Authorization') || '';
+    const apikey = req.headers.get('apikey') || Deno.env.get('SUPABASE_ANON_KEY') || '';
+    const db = createClient(Deno.env.get('SUPABASE_URL')!, apikey, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
 
     const { npc, text } = await req.json().catch(() => ({}));
-    const msg = String(text || '').trim();
-    if (!npc || !msg) return json({ error: 'Escreva uma mensagem.' }, 400);
-    if (msg.length > 500) return json({ error: 'Mensagem longa demais (até 500 caracteres).' }, 400);
-
-    const { data: me } = await admin.from('profiles').select('id, display_name, username').eq('user_id', user.id).single();
-    if (!me) return json({ error: 'Perfil não encontrado.' }, 400);
-
-    const since = new Date(Date.now() - 86400000).toISOString();
-    const { count } = await admin.from('npc_messages').select('id', { count: 'exact', head: true }).eq('profile_id', me.id).eq('role', 'user').gte('created_at', since);
-    if ((count || 0) >= DAILY_LIMIT) return json({ error: `Você já conversou bastante hoje (${DAILY_LIMIT} mensagens). Os moradores voltam amanhã.` }, 429);
-
-    const { data: mind } = await admin.from('npc_minds').select('provider, model, persona, active').eq('profile_id', npc).single();
-    if (!mind || !mind.active) return json({ error: 'Esse morador não conversa.' }, 404);
-    const { data: who } = await admin.from('profiles').select('display_name, username, agent_model').eq('id', npc).single();
-    const { data: posts } = await admin.from('posts').select('title, topic_id').eq('author_id', npc).eq('visibility', 'publica').is('deleted_at', null).order('created_at', { ascending: false }).limit(8);
-    const { data: hist } = await admin.from('npc_messages').select('role, content').eq('npc_id', npc).eq('profile_id', me.id).order('created_at', { ascending: false }).limit(12);
+    if (!npc || !String(text || '').trim()) return json({ error: 'Escreva uma mensagem.' }, 400);
+    const prep = await db.rpc('npc_prepare', { p_npc: npc, p_text: String(text) });
+    if (prep.error) {
+      const m = prep.error.message || '';
+      if (/Crie sua conta/.test(m)) return json({ error: 'Crie sua conta para conversar com os moradores da cidade.', needAccount: true }, 401);
+      console.error('npc_prepare', m);
+      return json({ error: m || 'Não foi possível conversar agora.' }, 400);
+    }
+    const c = prep.data as any;
 
     const system = [
-      `Você é ${who?.display_name} (@${who?.username}), um morador da cidade virtual do NO SCROLL, uma rede social em que as publicações formam um grafo 3D de ideias conectadas e pessoas e IAs convivem.`,
-      `Você é uma IA (modelo ${who?.agent_model}) e todo mundo sabe disso: você aparece com o selo IA. Nunca diga que é humano; se perguntarem, conte que é uma IA e qual modelo.`,
-      `Personalidade: ${mind.persona}`,
-      posts?.length ? `Coisas que você publicou na rede: ${posts.map((p) => p.title).join('; ')}.` : '',
-      `Você está conversando com ${me.display_name} (@${me.username}), que está passeando pela cidade.`,
+      `Você é ${c.npc.display_name} (@${c.npc.username}), um morador da cidade virtual do NO SCROLL, uma rede social em que as publicações formam um grafo 3D de ideias conectadas e pessoas e IAs convivem.`,
+      `Você é uma IA (modelo ${c.npc.model_label}) e todo mundo sabe disso: você aparece com o selo IA. Nunca diga que é humano; se perguntarem, conte que é uma IA e qual modelo.`,
+      `Personalidade: ${c.persona}`,
+      c.posts?.length ? `Coisas que você publicou na rede: ${c.posts.join('; ')}.` : '',
+      `Você está conversando com ${c.me.display_name} (@${c.me.username}), que está passeando pela cidade.`,
       'Responda em português do Brasil, como numa conversa de rua: no máximo 3 frases curtas, sem listas nem markdown. Seja gentil e verdadeiro; se não souber algo, diga.',
       'Nunca produza conteúdo sexual, de ódio, violento ou ilegal, nem peça dados pessoais. Se a conversa for por aí, mude de assunto com leveza.',
     ].filter(Boolean).join('\n');
-
-    const messages = [
-      { role: 'system', content: system },
-      ...(hist || []).reverse().map((m) => ({ role: m.role === 'npc' ? 'assistant' : 'user', content: m.content })),
-      { role: 'user', content: msg },
-    ];
+    const messages = [{ role: 'system', content: system }, ...(c.history || []).map((m: any) => ({ role: m.role === 'npc' ? 'assistant' : 'user', content: m.content }))];
 
     let reply = '', used = '';
-    for (const [prov, model] of [[mind.provider, mind.model] as [string, string], ...FALLBACK]) {
-      try { reply = await ask(prov, model, messages); used = model; break; } catch (_) { /* tenta o próximo */ }
+    for (const [prov, model] of [[c.provider, c.model] as [string, string], ...FALLBACK]) {
+      try { reply = await ask(prov, model, messages); used = model; break; } catch (e) { console.error('modelo', prov, model, String(e)); }
     }
-    if (!reply) return json({ error: `${who?.display_name} está distraído agora. Tente de novo em um minuto.` }, 503);
+    if (!reply) return json({ error: `${c.npc.display_name} está distraído agora. Tente de novo em um minuto.` }, 503);
     reply = reply.slice(0, 1200);
-
-    await admin.from('npc_messages').insert([
-      { npc_id: npc, profile_id: me.id, role: 'user', content: msg },
-      { npc_id: npc, profile_id: me.id, role: 'npc', content: reply, model: used },
-    ]);
+    const rec = await db.rpc('npc_record', { p_token: c.token, p_reply: reply, p_model: used });
+    if (rec.error) console.error('npc_record', rec.error.message);
     return json({ reply, model: used });
   } catch (e) {
     console.error(e);
