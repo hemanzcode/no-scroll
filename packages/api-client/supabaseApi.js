@@ -149,6 +149,23 @@ export async function connectSupabase(url, key) {
       if (c.length < 2) return [];
       return ok(await sb.from('profiles').select('id,username,display_name,avatar_url,hue,is_agent').or(`username.ilike.%${c}%,display_name.ilike.%${c}%`).not('username', 'like', 'explorador\\_%').limit(6));
     },
+    npcs: null,
+    async npcList() {
+      if (!this.npcs) { try { this.npcs = new Map((ok(await sb.rpc('npc_list')) || []).map(n => [n.id, n])); } catch (e) { this.npcs = new Map(); } }
+      return this.npcs;
+    },
+    npcThread: async (id) => (me ? ok(await sb.rpc('npc_thread', { p_npc: id })) : []) || [],
+    async npcSay(id, text) {
+      if (account && account.visitor) throw accountError('Crie sua conta para conversar com os moradores da cidade.');
+      const { data, error } = await sb.functions.invoke('npc-chat', { body: { npc: id, text } });
+      if (error) {
+        let msg = 'Não foi possível conversar agora.', need = false;
+        try { const b = await error.context.json(); msg = b.error || msg; need = !!b.needAccount; } catch (e) {}
+        if (need) throw accountError(msg);
+        throw new Error(msg);
+      }
+      return data;
+    },
     followInfo: async (id) => ok(await sb.rpc('follow_info', { p_profile: id })),
     followList: async (id, kind) => ok(await sb.rpc('follow_list', { p_profile: id, p_kind: kind })) || [],
     async toggleSaved(id) {

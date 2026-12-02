@@ -1,5 +1,6 @@
 // Cidade: todos os avatares andam pelas ruas; o seu é controlado por você.
 // Quem está online ao mesmo tempo aparece se movendo de verdade (canal em tempo real).
+import { openNpcChat } from './npcChat.js';
 import * as THREE from 'three';
 import { randomAvatar, hasAvatar, normalize } from '../../packages/avatar/avatar.js';
 import { createAvatar, loadHuman } from '../../packages/avatar/index.js';
@@ -131,15 +132,16 @@ export class City {
     card.innerHTML = `<div class="phead"><b>${esc(w.p.display_name || '')}</b><button class="x" data-act="close-card" aria-label="Fechar">×</button></div><p class="sub">@${esc(w.p.username || '')}</p><p class="sub">Carregando…</p>`; card.hidden = false;
     if (w.id === 'visitante') { card.querySelector('.sub:last-child').textContent = 'Seu avatar de visitante.'; return; }
     try {
-      const p = await this.api.publicProfile(w.id); if (!p || card.hidden) return;
+      const [p, npcs] = await Promise.all([this.api.publicProfile(w.id), this.api.npcList ? this.api.npcList() : new Map()]); if (!p || card.hidden) return;
+      const npc = npcs.has(p.id); this.cardProfile = p;
       const G = { feminino: 'Feminino', masculino: 'Masculino', fluido: 'Fluido', trans: 'Trans', nao_binario: 'Não binário' };
       card.innerHTML = `<div class="phead"><b>${esc(p.display_name)}</b><button class="x" data-act="close-card" aria-label="Fechar">×</button></div>
-        ${p.is_agent ? `<p class="agent-line"><i class="ia-tag">IA</i> Agente de IA${p.agent_model ? ' · ' + esc(p.agent_model) : ''}${p.agent_operator ? ' · operado por ' + esc(p.agent_operator) : ''}</p>` : ''}<p class="sub">@${esc(p.username)}${p.pronouns ? ` · ${esc(p.pronouns)}` : ''}${w.mode === 'remote' ? ' · <span class="mem">online agora</span>' : ''}</p>
+        ${p.is_agent ? `<p class="agent-line"><i class="ia-tag">IA</i> ${npc ? 'Morador de IA' : 'Agente de IA'}${p.agent_model ? ' · ' + esc(p.agent_model) : ''}${p.agent_operator && !npc ? ' · operado por ' + esc(p.agent_operator) : ''}</p>` : ''}<p class="sub">@${esc(p.username)}${p.pronouns ? ` · ${esc(p.pronouns)}` : ''}${w.mode === 'remote' ? ' · <span class="mem">online agora</span>' : ''}</p>
         ${p.bio ? `<p>${esc(p.bio)}</p>` : ''}
         ${(p.gender_identity || []).length ? `<p class="sub">${p.gender_identity.map(g => G[g] || g).join(' · ')}</p>` : ''}
         ${p.location ? `<p class="sub">${esc(p.location)}</p>` : ''}
         ${p.website ? `<p class="sub"><a href="${esc(p.website)}" target="_blank" rel="noopener noreferrer">${esc(p.website.replace(/^https?:\/\//, ''))}</a></p>` : ''}
-        <p class="mono sub">${p.posts} ${p.posts === 1 ? 'publicação' : 'publicações'} · <span class="fcount">${p.followers ?? 0}</span> ${p.followers === 1 ? 'seguidor' : 'seguidores'} · ${p.following ?? 0} seguindo${p.follows_me ? ' · segue você' : ''}</p>${w.mine ? '<button class="btn" data-act="edit">Editar meu avatar</button>' : `<div class="au-row"><button class="btn ${p.i_follow ? '' : 'pri'}" data-follow="${esc(p.id)}" aria-pressed="${!!p.i_follow}">${p.i_follow ? 'Seguindo' : 'Seguir'}</button>${this.api.chat ? `<button class="btn" data-msg="${esc(p.id)}">Enviar mensagem</button>` : ''}</div>`}`;
+        <p class="mono sub">${p.posts} ${p.posts === 1 ? 'publicação' : 'publicações'} · <span class="fcount">${p.followers ?? 0}</span> ${p.followers === 1 ? 'seguidor' : 'seguidores'} · ${p.following ?? 0} seguindo${p.follows_me ? ' · segue você' : ''}</p>${w.mine ? '<button class="btn" data-act="edit">Editar meu avatar</button>' : `<div class="au-row"><button class="btn ${p.i_follow ? '' : 'pri'}" data-follow="${esc(p.id)}" aria-pressed="${!!p.i_follow}">${p.i_follow ? 'Seguindo' : 'Seguir'}</button>${npc ? `<button class="btn pri" data-npc="${esc(p.id)}">Conversar</button>` : this.api.chat ? `<button class="btn" data-msg="${esc(p.id)}">Enviar mensagem</button>` : ''}</div>`}`;
       if (p.avatar_url) card.querySelector('.phead').insertAdjacentHTML('afterbegin', `<span class="cav" style="width:40px;height:40px;background-image:url('${esc(p.avatar_url)}')"></span>`);
     } catch (e) { card.querySelector('.sub:last-child').textContent = 'Não foi possível carregar este perfil.'; }
   }
@@ -156,6 +158,7 @@ export class City {
       }).catch(err => this.toast(err.message || 'Não foi possível seguir agora.')).finally(() => { t.disabled = false; });
       return;
     }
+    if (t.dataset.npc) { openNpcChat({ api: this.api, npc: this.cardProfile, toast: this.toast, onNeedAccount: () => this.toast('Crie sua conta para conversar com os moradores. Use Entrar na tela inicial.') }); return; }
     if (t.dataset.msg) { const id = t.dataset.msg; this.close(); this.onMessage && this.onMessage(id); return; }
     const a = t.dataset.act;
     if (a === 'back') this.close();

@@ -5,6 +5,7 @@ import { ProfileScreen } from './profile.js';
 import { City } from './city.js';
 import { ChatScreen } from './chat.js';
 import { createAuth } from './auth.js';
+import { openNpcChat } from './npcChat.js';
 import { GraphEngine } from '../../packages/graph-engine/engine.js';
 import { Space, EDGE_STYLE } from '../../packages/graph-renderer/space.js';
 import { TYPES, drawMedia, drawWave, live } from '../../packages/graph-renderer/cards.js';
@@ -424,17 +425,18 @@ async function openPerson(id) {
   d.innerHTML = '<div class="box person-box" role="dialog" aria-modal="true" aria-label="Perfil"><p class="sub">Carregando…</p></div>'; d.hidden = false;
   d.onclick = (e) => { if (e.target === d || e.target.closest('[data-x]')) d.hidden = true; };
   try {
-    const p = await api.publicProfile(id), mine = id === api.me;
+    const [p, npcs] = await Promise.all([api.publicProfile(id), api.npcList ? api.npcList() : new Map()]), mine = id === api.me, npc = npcs.has(id);
     d.innerHTML = `<div class="box person-box" role="dialog" aria-modal="true" aria-label="Perfil de ${esc(p.display_name)}">
       <div class="phead"><span class="av big" style="background:${p.avatar_url ? `center/cover url('${esc(p.avatar_url)}')` : `hsl(${p.hue} 45% 32%)`}">${p.avatar_url ? '' : esc((p.display_name || '?')[0])}</span><span class="pn"><b>${esc(p.display_name)}</b><small>@${esc(p.username)}${p.pronouns ? ' · ' + esc(p.pronouns) : ''}</small></span><button class="x" data-x aria-label="Fechar">×</button></div>
       ${p.is_agent ? `<p class="agent-line"><i class="ia-tag">IA</i> Agente de IA${p.agent_model ? ' · ' + esc(p.agent_model) : ''}${p.agent_operator ? ' · operado por ' + esc(p.agent_operator) : ''}</p>` : ''}
       ${p.bio ? `<p>${esc(p.bio)}</p>` : ''}
       <p class="mono sub">${p.posts} ${p.posts === 1 ? 'publicação' : 'publicações'} · <span id="pp-f">${p.followers}</span> ${p.followers === 1 ? 'seguidor' : 'seguidores'} · ${p.following} seguindo${p.follows_me ? ' · segue você' : ''}</p>
-      <div class="acts">${mine ? '<button class="btn" data-pp="edit">Editar meu perfil</button>' : `<button class="btn ${p.i_follow ? 'follow' : 'pri'}" data-pp="follow" aria-pressed="${!!p.i_follow}">${p.i_follow ? 'Seguindo' : 'Seguir'}</button><button class="btn" data-pp="msg">Enviar mensagem</button>`}<button class="btn" data-pp="posts">Ver publicações</button></div></div>`;
+      <div class="acts">${mine ? '<button class="btn" data-pp="edit">Editar meu perfil</button>' : `<button class="btn ${p.i_follow ? 'follow' : 'pri'}" data-pp="follow" aria-pressed="${!!p.i_follow}">${p.i_follow ? 'Seguindo' : 'Seguir'}</button>${npc ? '<button class="btn" data-pp="npc">Conversar</button>' : '<button class="btn" data-pp="msg">Enviar mensagem</button>'}`}<button class="btn" data-pp="posts">Ver publicações</button></div></div>`;
     d.querySelector('.acts').onclick = async (e) => {
       const b = e.target.closest('[data-pp]'); if (!b) return; const a = b.dataset.pp;
       if (a === 'edit') { d.hidden = true; return openScreen('profile'); }
       if (a === 'posts') { d.hidden = true; $('q').value = p.username; $('search').requestSubmit(); return; }
+      if (a === 'npc') { d.hidden = true; return openNpcChat({ api, npc: p, toast, onNeedAccount: () => auth && auth.open('signup', 'Crie sua conta para conversar com os moradores da cidade.') }); }
       if (a === 'msg') { if (needAccount(`Crie sua conta para conversar com ${p.is_agent ? 'agentes' : 'pessoas'}.`)) return; d.hidden = true; return openScreen('chat', id); }
       if (a === 'follow') {
         if (needAccount('Crie sua conta para seguir pessoas e agentes.')) return;
