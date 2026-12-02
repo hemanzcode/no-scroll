@@ -14,7 +14,7 @@ function readAuthReturn() {
 }
 const accountError = (msg) => { const e = new Error(msg || 'Crie sua conta ou entre para fazer isso.'); e.needAccount = true; return e; };
 
-export async function connectSupabase(url, key) {
+export async function connectSupabase(url, key, wait = 6000) {
   const authReturn = readAuthReturn();
   const sb = createClient(url, key);
   let account = null;
@@ -26,7 +26,7 @@ export async function connectSupabase(url, key) {
   };
 
   // Falha rápido quando a rede está bloqueada (ex.: prévia sem acesso externo).
-  const topics = ok(await timeout(sb.from('topics').select('id,name,hue'), 6000));
+  const topics = ok(await timeout(sb.from('topics').select('id,name,hue'), wait));
   if (!topics.length) throw new Error('banco sem dados');
 
   let session = (await sb.auth.getSession()).data.session;

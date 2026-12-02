@@ -454,7 +454,7 @@ async function openPerson(id) {
 }
 
 let tTimer = 0;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tTimer); tTimer = setTimeout(() => t.classList.remove('on'), 3600); }
+function toast(msg, ms = 3600) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(tTimer); tTimer = setTimeout(() => t.classList.remove('on'), ms); }
 let hTimer = 0;
 function showHint() {
   const h = $('hint'); h.style.opacity = 1;
@@ -505,8 +505,17 @@ addEventListener('pagehide', persist);
 
 /* ---------- início ---------- */
 (async function boot() {
-  try { api = await connectSupabase(SUPABASE_URL, SUPABASE_KEY); engine.api = api; }
-  catch (err) { console.info('Modo demonstração:', err.message); document.querySelector('.sim').textContent = 'Modo demonstração · dados simulados'; }
+  // internet de celular às vezes demora: tenta três vezes, com mais paciência a cada vez
+  let lastErr = null;
+  for (const wait of [6000, 12000, 20000]) {
+    try { api = await connectSupabase(SUPABASE_URL, SUPABASE_KEY, wait); engine.api = api; lastErr = null; break; }
+    catch (err) { lastErr = err; console.info('Conexão falhou, tentando de novo:', err.message); }
+  }
+  if (lastErr) {
+    document.querySelector('.sim').textContent = 'Sem conexão · modo demonstração';
+    toast('Não conseguimos falar com o servidor, então você está vendo dados de demonstração. Toque aqui para tentar de novo.', 12000);
+    const t = document.getElementById('toast'); if (t) { t.classList.add('tap'); t.addEventListener('click', () => location.reload(), { once: true }); setTimeout(() => t.classList.remove('tap'), 12000); }
+  }
   if (api.live) document.querySelector('.sim').textContent = !api.canWrite ? 'Conectado · somente leitura' : api.member ? 'Conectado · suas ações ficam salvas' : 'Você está como visitante';
   if (api.account) {
     auth = createAuth({ api, toast });
