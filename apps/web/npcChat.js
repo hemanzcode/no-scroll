@@ -17,7 +17,7 @@ function speak(npcId, text) {
 }
 if (synth) synth.onvoiceschanged = () => {};
 
-export function openNpcChat({ api, npc, toast, onNeedAccount }) {
+export function openNpcChat({ api, npc, toast, onNeedAccount, onClose }) {
   document.querySelector('.npc-chat')?.remove();
   const el = document.createElement('section');
   el.className = 'npc-chat'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', `Conversa com ${npc.display_name}`);
@@ -28,7 +28,7 @@ export function openNpcChat({ api, npc, toast, onNeedAccount }) {
   document.body.append(el);
   const log = el.querySelector('.npc-log'), form = el.querySelector('form'), input = form.elements.t;
   const line = (role, text) => { const li = document.createElement('li'); li.className = role; li.textContent = text; log.append(li); log.scrollTop = log.scrollHeight; return li; };
-  const close = () => { if (synth) synth.cancel(); if (rec) try { rec.abort(); } catch (e) {} el.remove(); };
+  const close = () => { if (synth) synth.cancel(); if (rec) try { rec.abort(); } catch (e) {} el.remove(); onClose && onClose(); };
   el.querySelector('[data-x]').onclick = close;
   const vb = el.querySelector('[data-voz]');
   if (vb) vb.onclick = () => { voiceOn = !voiceOn; vb.setAttribute('aria-pressed', voiceOn); try { localStorage.setItem('noscroll.voz', voiceOn ? '1' : '0'); } catch (e) {} if (!voiceOn) synth.cancel(); else speak(npc.id, 'Oi! Agora você me ouve.'); };
