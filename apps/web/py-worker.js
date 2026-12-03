@@ -9,10 +9,21 @@ TERRENO = 19
 ALTURA_MAX = 16
 MATERIAIS = ('pedra', 'tijolo', 'madeira', 'concreto', 'vidro', 'telha', 'metal', 'grama', 'agua', 'branco', 'preto')
 _pecas = []
+_CORES = {'verde': 'grama', 'azul': 'agua', 'vermelho': 'tijolo', 'vermelha': 'tijolo', 'laranja': 'telha', 'cinza': 'concreto',
+          'marrom': 'madeira', 'branca': 'branco', 'preta': 'preto', 'transparente': 'vidro', 'prata': 'metal', 'prateado': 'metal'}
+def _mat(m):
+    m = str(m).strip().lower()
+    if m in MATERIAIS or m == 'luz':
+        return m
+    if m in _CORES:
+        print(f"(cidade: '{m}' virou o material '{_CORES[m]}')")
+        return _CORES[m]
+    print(f"(cidade: material '{m}' não existe; usei 'concreto'. Opções: {', '.join(MATERIAIS)})")
+    return 'concreto'
 def _add(f, x, y, z, l, a, p, m, r=0):
     if len(_pecas) >= 24:
         raise RuntimeError('limite de 24 peças por execução')
-    _pecas.append({'f': f, 'x': float(x), 'y': float(y), 'z': float(z), 'l': float(l), 'a': float(a), 'p': float(p), 'm': str(m), 'r': float(r)})
+    _pecas.append({'f': f, 'x': float(x), 'y': float(y), 'z': float(z), 'l': float(l), 'a': float(a), 'p': float(p), 'm': _mat(m), 'r': float(r)})
 def caixa(x, y, z, largura, altura, profundidade, material='concreto', giro=0): _add('caixa', x, y, z, largura, altura, profundidade, material, giro)
 def cilindro(x, y, z, diametro, altura, material='metal'): _add('cilindro', x, y, z, diametro, altura, diametro, material)
 def telhado(x, y, z, largura, altura, profundidade, material='telha', giro=0): _add('telhado', x, y, z, largura, altura, profundidade, material, giro)

@@ -1,7 +1,9 @@
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync, readdirSync } from 'fs';
-await build({ entryPoints: ['apps/web/main.js'], bundle: true, minify: true, format: 'iife', target: 'es2020', outfile: 'dist/app.js', legalComments: 'none' });
+import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from 'fs';
+const VERSION = String(Date.now());
+await build({ define: { __NOSCROLL_VERSION__: JSON.stringify(VERSION) }, entryPoints: ['apps/web/main.js'], bundle: true, minify: true, format: 'iife', target: 'es2020', outfile: 'dist/app.js', legalComments: 'none' });
 copyFileSync('apps/web/index.html', 'dist/index.html');
+writeFileSync('dist/version.txt', VERSION);
 copyFileSync('apps/web/py-worker.js', 'dist/py-worker.js');
 for (const f of readdirSync('apps/web/legal')) copyFileSync('apps/web/legal/' + f, 'dist/' + f);
 mkdirSync('dist/migrations', { recursive: true });

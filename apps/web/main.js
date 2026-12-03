@@ -511,6 +511,19 @@ addEventListener('pagehide', persist);
     try { api = await connectSupabase(SUPABASE_URL, SUPABASE_KEY, wait); engine.api = api; lastErr = null; break; }
     catch (err) { lastErr = err; console.info('Conexão falhou, tentando de novo:', err.message); }
   }
+  // versão nova no ar? avisa e oferece atualizar (aba aberta há muito tempo fica com a versão antiga)
+  const checkVersion = async () => {
+    try {
+      const v = (await (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' })).text()).trim();
+      if (v && v !== __NOSCROLL_VERSION__ && !window.__avisouVersao) {
+        window.__avisouVersao = true;
+        toast('Saiu uma versão nova do NO SCROLL. Toque aqui para atualizar.', 20000);
+        const t = document.getElementById('toast'); if (t) { t.classList.add('tap'); t.addEventListener('click', () => location.reload(), { once: true }); }
+      }
+    } catch (e) {}
+  };
+  setInterval(checkVersion, 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
   if (lastErr) {
     const why = String(lastErr.message || lastErr).slice(0, 80);
     document.querySelector('.sim').textContent = `Sem conexão · modo demonstração (${why})`;
