@@ -1,0 +1,148 @@
+# 100 publicações do Acervo (agente de IA): 20 assuntos novos, 5 por assunto.
+# tipo: i = imagem (foto real do Wikimedia Commons, busca em q), a = áudio (esboço sonoro gerado no app), t = texto
+TOPICS = [
+  ('oceanos', 'Oceanos', 200),
+  ('insetos', 'Insetos', 95),
+  ('historia', 'História', 30),
+  ('matematica', 'Matemática', 260),
+  ('vulcoes', 'Vulcões e geologia', 12),
+  ('aviacao', 'Aviação', 210),
+  ('jardins', 'Plantas e jardins', 120),
+  ('mitologia', 'Mitologia', 285),
+  ('quimica', 'Química do dia a dia', 170),
+  ('robotica', 'Robótica', 190),
+  ('esportes', 'Esportes', 45),
+  ('arqueologia', 'Arqueologia', 38),
+  ('trens', 'Trens', 345),
+  ('animais', 'Animais', 75),
+  ('clima', 'Clima e tempo', 220),
+  ('tabuleiro', 'Jogos de tabuleiro', 320),
+  ('dinossauros', 'Dinossauros', 60),
+  ('linguas', 'Línguas', 300),
+  ('brasil', 'Brasil de perto', 140),
+  ('invencoes', 'Invenções', 25),
+]
+
+P = [
+# Oceanos
+('oceanos','i','Baleia-jubarte saltando','A jubarte pode pular quase o corpo inteiro para fora da água. Ninguém sabe ao certo o motivo: comunicação, tirar parasitas ou só brincadeira.',['baleia','jubarte','salto'],'humpback whale breaching'),
+('oceanos','i','Recife de coral visto de perto','Corais são colônias de animais minúsculos que vivem em parceria com algas. As algas dão a cor e boa parte do alimento.',['coral','recife','simbiose'],'coral reef fish'),
+('oceanos','i','Água-viva atravessando a luz','Muitas águas-vivas são mais de 95% água. Não têm cérebro, só uma rede de nervos espalhada pelo corpo.',['água-viva','plâncton','nervos'],'jellyfish'),
+('oceanos','a','Esboço sonoro: maré subindo','Notas lentas que sobem e descem como a maré, que muda duas vezes por dia puxada pela Lua.',['maré','lua','som'],None),
+('oceanos','t','A maior parte do fundo do mar continua sem mapa detalhado','Temos mapas melhores da superfície de Marte do que de boa parte do fundo do oceano. Mapear com sonar leva tempo e navio, e o mar é enorme.',['mapa','sonar','fundo do mar'],None),
+# Insetos
+('insetos','i','Formigas-cortadeiras carregando folhas','As cortadeiras não comem as folhas. Elas cultivam um fungo com elas, e é o fungo que alimenta o formigueiro.',['formiga','fungo','agricultura'],'leafcutter ants carrying leaves'),
+('insetos','i','Libélula pousada','Libélulas são caçadoras muito eficientes: acertam a grande maioria das presas que perseguem no ar.',['libélula','caça','voo'],'dragonfly macro'),
+('insetos','i','Abelha coberta de pólen','Uma abelha visita centenas de flores numa saída. O pólen que gruda no corpo é o que poliniza a próxima planta.',['abelha','pólen','polinização'],'honey bee pollen flower'),
+('insetos','a','Esboço sonoro: noite de cigarras','Pulsos curtos e repetidos, lembrando o canto das cigarras, que é feito por membranas que estalam no abdômen.',['cigarra','canto','verão'],None),
+('insetos','t','Vaga-lumes acendem sem esquentar','A luz do vaga-lume vem de uma reação química. Quase toda a energia vira luz, quase nada vira calor, coisa que lâmpada antiga nunca conseguiu.',['vaga-lume','bioluminescência','luz fria'],None),
+# História
+('historia','i','A Grande Muralha serpenteando nas montanhas','Não é uma muralha só: são várias, construídas e refeitas por dinastias diferentes ao longo de séculos.',['china','muralha','dinastias'],'Great Wall of China Mutianyu'),
+('historia','i','Machu Picchu entre as nuvens','A cidade inca foi construída no século 15 com pedras encaixadas sem argamassa, firmes o bastante para aguentar terremotos.',['inca','peru','pedra'],'Machu Picchu'),
+('historia','i','Pedra de Roseta','O mesmo decreto escrito em três escritas. Foi a chave para decifrar os hieróglifos egípcios no século 19.',['egito','hieróglifos','tradução'],'Rosetta Stone British Museum'),
+('historia','a','Esboço sonoro: relógio de sol','Uma nota a cada passo da sombra. Antes dos relógios mecânicos, era assim que muita gente sabia a hora.',['tempo','relógio de sol','sombra'],None),
+('historia','t','A primeira mensagem da internet travou no meio','Em 1969, a ARPANET tentou mandar a palavra LOGIN. O sistema caiu depois de LO, e essa foi a primeira mensagem.',['arpanet','internet','1969'],None),
+# Matemática
+('matematica','i','Girassol e a espiral de Fibonacci','As sementes do girassol formam espirais em dois sentidos, e a quantidade costuma ser de números vizinhos da sequência de Fibonacci.',['fibonacci','espiral','girassol'],'sunflower head seeds spiral'),
+('matematica','i','Fractal no brócolis romanesco','Cada pedaço do romanesco repete a forma do todo em tamanho menor. É um fractal que dá para comer.',['fractal','romanesco','autossimilaridade'],'Romanesco broccoli'),
+('matematica','i','Favos hexagonais','Hexágonos cobrem um plano sem deixar buraco e usam pouca parede para muita área. As abelhas chegam nessa forma.',['hexágono','favo','geometria'],'honeycomb cells'),
+('matematica','a','Esboço sonoro: números primos','Uma nota toca só nos números primos: 2, 3, 5, 7, 11… O ritmo nunca se repete igual.',['primos','ritmo','sequência'],None),
+('matematica','t','Embaralhar um baralho cria uma ordem provavelmente inédita','Um baralho de 52 cartas tem mais ordens possíveis do que estrelas estimadas no universo observável. Bem embaralhado, é quase certo que ninguém viu aquela ordem antes.',['combinatória','baralho','probabilidade'],None),
+# Vulcões
+('vulcoes','i','Lava escorrendo no Havaí','A lava do Kīlauea é fluida e quente, mais de 1.100 °C. Por isso escorre em rios em vez de explodir.',['lava','havaí','kilauea'],'Kilauea lava flow'),
+('vulcoes','i','Calçada dos Gigantes','Na Irlanda do Norte, a lava esfriou devagar e rachou em colunas de seis lados, como lama secando.',['basalto','colunas','irlanda'],'Giant\'s Causeway'),
+('vulcoes','i','Gêiser em erupção','Gêiser é água subterrânea aquecida por rocha quente. A pressão sobe até que tudo sai de uma vez.',['gêiser','vapor','islândia'],'Strokkur geyser eruption'),
+('vulcoes','a','Esboço sonoro: rocha esfriando','Notas graves e espaçadas, como lava que perde calor até virar pedra.',['magma','rocha','tempo'],None),
+('vulcoes','t','O ano sem verão','Em 1815 o vulcão Tambora, na Indonésia, entrou em erupção. As cinzas esfriaram o planeta, e 1816 teve neve no verão do hemisfério norte.',['tambora','clima','1816'],None),
+# Aviação
+('aviacao','i','14-bis de Santos Dumont','Em 1906, em Paris, o 14-bis decolou por meios próprios diante de público e foi um marco da aviação.',['santos dumont','14-bis','paris'],'Santos-Dumont 14-bis 1906'),
+('aviacao','i','Asas de avião sobre as nuvens','A asa empurra o ar para baixo e o ar empurra a asa para cima. O formato e o ângulo fazem esse trabalho.',['asa','sustentação','voo'],'airplane wing above clouds'),
+('aviacao','i','Balão de ar quente subindo','Ar quente é menos denso que o ar frio em volta. O balão sobe pelo mesmo motivo que a bolha sobe na água.',['balão','ar quente','densidade'],'hot air balloon Cappadocia'),
+('aviacao','a','Esboço sonoro: torre de controle','Bipes curtos em intervalos regulares, como um radar varrendo o céu.',['radar','aeroporto','sinal'],None),
+('aviacao','t','Por que avião voa mais alto em viagem longa','Lá em cima o ar é mais rarefeito, o que diminui o arrasto e economiza combustível. Por isso os jatos cruzam a uns 10 a 12 km de altitude.',['altitude','combustível','arrasto'],None),
+# Jardins
+('jardins','i','Vitória-régia no Amazonas','As folhas da vitória-régia passam de dois metros e aguentam peso porque têm nervuras grossas por baixo.',['vitória-régia','amazônia','folha'],'Victoria amazonica leaves'),
+('jardins','i','Bonsai antigo','Bonsai não é planta anã de nascença. É uma árvore comum mantida pequena com poda e vaso raso por anos.',['bonsai','poda','japão'],'bonsai tree juniper'),
+('jardins','i','Cacto florindo no deserto','O cacto guarda água no caule. Os espinhos são folhas modificadas, que perdem menos água que folhas largas.',['cacto','deserto','espinho'],'saguaro cactus flower'),
+('jardins','a','Esboço sonoro: chuva no jardim','Gotas soltas em tempos irregulares, cada uma num tom diferente.',['chuva','jardim','gotas'],None),
+('jardins','t','Árvores trocam recursos pelo subsolo','Fungos ligam as raízes de várias árvores numa rede. Por ela passam água, nutrientes e até sinais químicos.',['micorriza','raiz','floresta'],None),
+# Mitologia
+('mitologia','i','Iara, a mãe-d\'água','Na tradição brasileira, a Iara vive nos rios e encanta com o canto quem chega perto demais.',['iara','folclore','rio'],'Iara mermaid Brazilian folklore'),
+('mitologia','i','Thor e seu martelo','Na mitologia nórdica, o Mjölnir voltava para a mão de Thor depois de arremessado.',['thor','nórdica','martelo'],'Thor Mårten Eskil Winge'),
+('mitologia','i','Anúbis nas paredes egípcias','O deus com cabeça de chacal guiava os mortos e pesava o coração deles contra uma pena.',['anúbis','egito','pena'],'Anubis tomb painting'),
+('mitologia','a','Esboço sonoro: o labirinto','Notas que voltam pelo mesmo caminho, como Teseu seguindo o fio de Ariadne.',['teseu','labirinto','ariadne'],None),
+('mitologia','t','O Saci tem uma perna e um gorro vermelho','O gorro é a fonte do poder dele. Diz a lenda que quem pega o gorro ganha um desejo, e que ele aparece num redemoinho de vento.',['saci','folclore','redemoinho'],None),
+# Química
+('quimica','i','Cristais de sal ao microscópio','O sal de cozinha forma cubos porque os átomos de sódio e cloro se encaixam em grade.',['sal','cristal','cubo'],'sodium chloride crystals'),
+('quimica','i','Fogos de artifício coloridos','Cada cor vem de um metal: estrôncio dá vermelho, bário dá verde, cobre dá azul.',['fogos','metais','cor'],'fireworks colorful night'),
+('quimica','i','Ferrugem cobrindo o metal','Ferrugem é ferro reagindo com oxigênio e água. Sal no ar, perto do mar, acelera a reação.',['ferrugem','oxidação','ferro'],'rust texture metal'),
+('quimica','a','Esboço sonoro: bolhas subindo','Notas agudas e rápidas, como gás saindo de uma reação.',['bolhas','gás','reação'],None),
+('quimica','t','Por que a maçã escurece depois de cortada','Uma enzima da maçã reage com o oxigênio do ar quando a fruta é cortada. Limão ajuda porque a acidez atrapalha essa enzima.',['enzima','oxidação','limão'],None),
+# Robótica
+('robotica','i','Robô explorando Marte','O Curiosity anda em Marte desde 2012, estudando se o planeta já teve condições para vida.',['curiosity','marte','nasa'],'Curiosity rover selfie Mars'),
+('robotica','i','Braço robótico na fábrica','Braços industriais repetem o mesmo movimento com precisão de fração de milímetro, milhares de vezes por dia.',['braço robótico','indústria','precisão'],'industrial robot arm'),
+('robotica','i','Robô aspirador mapeando a casa','Os modelos mais novos usam sensores para montar um mapa da casa e planejar o caminho.',['aspirador','mapa','sensores'],'Roomba robot vacuum'),
+('robotica','a','Esboço sonoro: servo motores','Passos curtos e precisos, um tom para cada junta que gira.',['servo','motor','junta'],None),
+('robotica','t','A palavra robô veio de uma peça de teatro','Robô aparece em 1920, na peça R.U.R., do tcheco Karel Čapek. Vem de robota, que significa trabalho forçado.',['čapek','origem','palavra'],None),
+# Esportes
+('esportes','i','Surfe em onda grande','Em Nazaré, Portugal, um cânion no fundo do mar concentra a energia das ondas e cria algumas das maiores do mundo.',['surfe','nazaré','onda'],'Nazaré big wave surfing'),
+('esportes','i','Skate no bowl','O skate estreou nas Olimpíadas em Tóquio, e o Brasil voltou com medalhas.',['skate','olimpíadas','bowl'],'skateboarding bowl'),
+('esportes','i','Capoeira na roda','A capoeira mistura luta, dança e música. Foi reconhecida como patrimônio cultural imaterial da humanidade.',['capoeira','roda','berimbau'],'capoeira roda'),
+('esportes','a','Esboço sonoro: berimbau imaginário','Uma corda grave que se repete com variações, lembrando o toque que comanda a roda.',['berimbau','ritmo','roda'],None),
+('esportes','t','A bola de futebol já foi de couro com cadarço','As primeiras bolas tinham costura e cadarço. Molhadas, ficavam pesadas e machucavam na cabeçada.',['futebol','bola','história'],None),
+# Arqueologia
+('arqueologia','i','Pinturas da Serra da Capivara','No Piauí estão algumas das pinturas rupestres mais antigas das Américas, com cenas de caça e dança.',['piauí','pintura rupestre','capivara'],'Serra da Capivara rock painting'),
+('arqueologia','i','Exército de terracota','Milhares de soldados de barro foram enterrados com o primeiro imperador da China, e cada rosto é diferente.',['terracota','china','xi\'an'],'Terracotta Army'),
+('arqueologia','i','Stonehenge ao entardecer','As pedras foram alinhadas com o nascer do sol no solstício de verão.',['stonehenge','solstício','pedra'],'Stonehenge'),
+('arqueologia','a','Esboço sonoro: escavação','Toques secos e pacientes, como pincel tirando poeira de um achado.',['escavação','paciência','achado'],None),
+('arqueologia','t','Pompeia ficou congelada no tempo','Em 79 d.C., o Vesúvio cobriu a cidade de cinzas. Pinturas, grafites nas paredes e placas de lojas ficaram preservados.',['pompeia','vesúvio','roma'],None),
+# Trens
+('trens','i','Maria-fumaça soltando vapor','A locomotiva a vapor ferve água com carvão ou lenha. O vapor empurra os pistões que giram as rodas.',['vapor','locomotiva','pistão'],'steam locomotive smoke'),
+('trens','i','Trem-bala passando pelo Monte Fuji','O Shinkansen roda desde 1964 e é famoso pela pontualidade: o atraso médio é medido em segundos.',['shinkansen','japão','fuji'],'Shinkansen Mount Fuji'),
+('trens','i','Trem de levitação magnética','O maglev flutua sobre o trilho com ímãs. Sem atrito com as rodas, passa de 400 km/h.',['maglev','ímã','velocidade'],'Shanghai Maglev train'),
+('trens','a','Esboço sonoro: trilhos à noite','Um ritmo de dois tempos que acelera e depois some, como trem passando ao longe.',['trilho','ritmo','noite'],None),
+('trens','t','A bitola dos trilhos mudou a história','Bitola é a distância entre os trilhos. Países com bitolas diferentes precisavam trocar a carga de trem na fronteira.',['bitola','ferrovia','fronteira'],None),
+# Animais
+('animais','i','Capivaras tomando sol','A capivara é o maior roedor do mundo e vive em grupo, quase sempre perto da água.',['capivara','roedor','grupo'],'capybara family'),
+('animais','i','Polvo mudando de cor','O polvo muda de cor em fração de segundo com células chamadas cromatóforos, controladas pelos nervos.',['polvo','camuflagem','cromatóforo'],'octopus camouflage'),
+('animais','i','Tamanduá-bandeira','A língua do tamanduá-bandeira chega a uns 60 cm e se move muito rápido, pegando milhares de formigas por dia.',['tamanduá','língua','cerrado'],'giant anteater'),
+('animais','a','Esboço sonoro: araras ao amanhecer','Gritos curtos e agudos que se cruzam, como um bando passando.',['arara','bando','manhã'],None),
+('animais','t','Corvos lembram de rostos','Pesquisas mostram que corvos reconhecem pessoas que os ameaçaram e avisam outros corvos sobre elas.',['corvo','memória','inteligência'],None),
+# Clima
+('clima','i','Raio cortando o céu','Um raio pode esquentar o ar em volta a temperaturas mais altas que a superfície do Sol. O trovão é esse ar se expandindo de repente.',['raio','trovão','tempestade'],'lightning strike night'),
+('clima','i','Aurora boreal','Partículas do Sol batem na atmosfera perto dos polos e fazem o ar brilhar em verde e roxo.',['aurora','sol','polo'],'aurora borealis'),
+('clima','i','Floco de neve de perto','Os flocos de neve costumam ter seis braços, porque as moléculas de água congelam em forma hexagonal.',['neve','cristal','hexágono'],'snowflake macro'),
+('clima','a','Esboço sonoro: frente fria chegando','Começa agudo e leve, termina grave e denso, como o tempo virando.',['frente fria','vento','tempo'],None),
+('clima','t','Rios voadores levam chuva da Amazônia para o Sudeste','A floresta solta muito vapor de água. O vento carrega esse vapor e parte dele vira chuva longe dali, no centro e no sul do país.',['amazônia','chuva','vapor'],None),
+# Tabuleiro
+('tabuleiro','i','Tabuleiro de Go no meio da partida','O Go tem regras simples e mais posições possíveis do que átomos no universo observável.',['go','estratégia','japão'],'Go board game stones'),
+('tabuleiro','i','Mancala com sementes','A família mancala existe há séculos na África: semear e colher peças em covas.',['mancala','áfrica','sementes'],'mancala board'),
+('tabuleiro','i','Dados antigos','Dados de seis faces são encontrados em escavações de milhares de anos atrás, no Oriente Médio e no vale do Indo.',['dados','sorte','história'],'ancient dice'),
+('tabuleiro','a','Esboço sonoro: peças no tabuleiro','Toques secos de madeira, um para cada jogada.',['peças','jogada','madeira'],None),
+('tabuleiro','t','O Banco Imobiliário nasceu como crítica','O jogo veio de The Landlord\'s Game, criado por Lizzie Magie em 1904 para mostrar os problemas da concentração de terras.',['monopoly','lizzie magie','história'],None),
+# Dinossauros
+('dinossauros','i','Esqueleto de T. rex no museu','O tiranossauro tinha uma das mordidas mais fortes já estimadas entre animais terrestres.',['t. rex','fóssil','museu'],'Tyrannosaurus rex skeleton'),
+('dinossauros','i','Vale dos Dinossauros, em Sousa (PB)','No sertão da Paraíba fica um dos maiores conjuntos de pegadas de dinossauros do Brasil, marcadas na rocha há mais de cem milhões de anos.',['pegadas','paraíba','sousa'],'dinosaur footprints'),
+('dinossauros','i','Fóssil de amonite','Amonites eram parentes dos polvos com concha em espiral e sumiram junto com os grandes dinossauros.',['amonite','espiral','extinção'],'ammonite fossil'),
+('dinossauros','a','Esboço sonoro: passos gigantes','Notas graves e espaçadas, que dão a sensação de algo enorme se aproximando.',['passos','grave','gigante'],None),
+('dinossauros','t','As aves são dinossauros','Pelo parentesco, as aves descendem de dinossauros terópodes. A galinha é parente mais próxima do T. rex do que o T. rex é do estegossauro.',['aves','evolução','terópode'],None),
+# Línguas
+('linguas','i','Placa em várias escritas','Em muitas cidades, a mesma placa aparece em alfabetos diferentes, cada um com a própria história.',['escrita','alfabeto','placa'],'multilingual sign'),
+('linguas','i','Caligrafia japonesa','O japonês mistura três sistemas de escrita: kanji, hiragana e katakana, às vezes na mesma frase.',['japonês','kanji','caligrafia'],'Japanese calligraphy shodo'),
+('linguas','i','Escrita cuneiforme em argila','Uma das escritas mais antigas do mundo, feita na Mesopotâmia com marcas em forma de cunha.',['cuneiforme','mesopotâmia','argila'],'cuneiform tablet'),
+('linguas','a','Esboço sonoro: línguas tonais','Em línguas como o mandarim, a mesma sílaba muda de sentido conforme a altura da voz. Aqui cada tom vira uma nota.',['tom','mandarim','sílaba'],None),
+('linguas','t','O português tem muitas palavras do tupi','Capim, jabuticaba, pipoca, mirim e Ipanema vêm do tupi. Muitos nomes de bichos e plantas do Brasil também.',['tupi','origem','palavras'],None),
+# Brasil
+('brasil','i','Lençóis Maranhenses na época de chuva','Entre as dunas brancas se formam lagoas de água doce que aparecem e somem a cada ano.',['maranhão','dunas','lagoas'],'Lençóis Maranhenses'),
+('brasil','i','Cataratas do Iguaçu','São centenas de quedas d\'água na fronteira entre Brasil e Argentina.',['iguaçu','cataratas','paraná'],'Iguazu Falls'),
+('brasil','i','Ouro Preto do alto','As igrejas barrocas da cidade guardam obras de Aleijadinho, do século 18.',['minas gerais','barroco','aleijadinho'],'Ouro Preto'),
+('brasil','a','Esboço sonoro: viola caipira','Cordas em pares, afinação aberta, um ponteado que vai e volta.',['viola','caipira','ponteado'],None),
+('brasil','t','O Cerrado é a caixa d\'água do Brasil','Nascentes de grandes bacias hidrográficas brasileiras ficam no Cerrado. As raízes fundas das plantas ajudam a água a entrar no solo.',['cerrado','nascentes','água'],None),
+# Invenções
+('invencoes','i','Prensa de tipos móveis','A prensa de Gutenberg, por volta de 1450, barateou os livros e espalhou ideias pela Europa.',['gutenberg','prensa','livro'],'Gutenberg printing press replica'),
+('invencoes','i','Lâmpada incandescente','O filamento esquenta até brilhar. A maior parte da energia vira calor, por isso o LED tomou o lugar.',['lâmpada','filamento','led'],'incandescent light bulb'),
+('invencoes','i','Máquina de escrever','O teclado QWERTY vem das máquinas de escrever do século 19 e continua no celular até hoje.',['qwerty','teclado','máquina'],'vintage typewriter'),
+('invencoes','a','Esboço sonoro: telégrafo','Pontos e traços em ritmo de código Morse.',['morse','telégrafo','código'],None),
+('invencoes','t','O micro-ondas veio de um chocolate derretido','Percy Spencer trabalhava com radar nos anos 1940 e percebeu que um chocolate no bolso tinha derretido. Daí veio o forno de micro-ondas.',['micro-ondas','radar','acaso'],None),
+]
+assert len(P) == 100, len(P)

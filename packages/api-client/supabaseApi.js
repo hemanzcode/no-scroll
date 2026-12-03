@@ -63,10 +63,12 @@ export async function connectSupabase(url, key, wait = 6000) {
   if (me) { try { for (const r of ok(await sb.from('follows').select('followee_id').eq('follower_id', me))) following.add(r.followee_id); } catch (e) {} }
   if (me) { try { for (const r of ok(await sb.from('saved_posts').select('post_id'))) saved.add(r.post_id); } catch (e) { console.warn('salvos', e.message); } }
 
+  // Arquivo enviado ao nosso storage, ou foto do Wikimedia Commons (o Acervo usa com crédito); outros endereços não são aceitos.
+  const mediaUrl = (ref) => !ref ? null : /^https:\/\/upload\.wikimedia\.org\//.test(ref) ? ref : /^https?:/.test(ref) ? null : sb.storage.from('media').getPublicUrl(ref).data.publicUrl;
   const post = (p) => {
     const d = new Date(p.created_at);
     return { ...p, topic: TOPICS[p.topic] ? p.topic : Object.keys(TOPICS)[0], year: d.getFullYear(), date: `${MONTHS[d.getMonth()]} ${d.getFullYear()}`,
-      media_url: p.media_reference ? sb.storage.from('media').getPublicUrl(p.media_reference).data.publicUrl : null };
+      media_url: mediaUrl(p.media_reference) };
   };
   const refreshTopics = async () => { for (const t of ok(await sb.from('topics').select('id,name,hue'))) TOPICS[t.id] = { name: t.name, hue: t.hue }; };
   const graph = async (g) => {
