@@ -65,8 +65,17 @@ export function openNpcChat({ api, npc, toast, onNeedAccount, onClose, group }) 
       const inRole = group && group.following().length && api.npcGroupThread;
       const hist = inRole ? await api.npcGroupThread(group.grp) : await api.npcThread(npc.id);
       const multi = new Set(hist.filter(m => m.npc).map(m => m.npc)).size > 1;
-      if (!hist.length) line('sys', `Você encontrou ${npc.display_name} na cidade. Diga oi.`);
       hist.forEach(m => line(m.role, m.content, multi && m.role === 'npc' ? m.who : null));
+      // iniciativa: depois de um tempo sem conversar, o morador fala primeiro
+      const last = hist.length ? new Date(hist[hist.length - 1].created_at || 0).getTime() : 0;
+      if (!inRole && group && api.npcGroupSay && api.member !== false && Date.now() - last > 3 * 3600 * 1000) {
+        const wait = line('npc typing', '…');
+        try {
+          const r = await api.npcGroupSay({ grp: group.grp, members: [npc.id], following: [], open: true });
+          wait.remove();
+          for (const x of r.replies || []) { if (x.error) continue; line('npc', x.text); speak(x.npc, x.text); const note = group.apply(x, (t) => line('sys', t)); if (note) line('sys', note); }
+        } catch (e) { wait.remove(); if (!hist.length) line('sys', `Você encontrou ${npc.display_name} na cidade. Diga oi.`); }
+      } else if (!hist.length) line('sys', `Você encontrou ${npc.display_name} na cidade. Diga oi.`);
       if (inRole && !group.members().every(id => group.following().includes(id))) line('sys', `${npc.display_name} entrou na roda.`);
     } catch (e) { line('sys', `Você encontrou ${npc.display_name} na cidade. Diga oi.`); }
     if (!matchMedia('(pointer:coarse)').matches) input.focus();

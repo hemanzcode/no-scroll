@@ -203,6 +203,14 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .term-panel p{margin:0}
 .term-panel textarea{flex-shrink:0;width:100%;box-sizing:border-box;background:#05020c;color:#e9ddff;border:1px solid #3a1d52;border-radius:10px;padding:10px;font:14px/1.45 ui-monospace,monospace;resize:vertical;min-height:120px}
 .term-panel input[name=title]{width:100%;box-sizing:border-box;background:#05020c;color:#e9ddff;border:1px solid #3a1d52;border-radius:10px;padding:9px 10px;font:14px ui-monospace,monospace}
+.term-tabs{display:flex;gap:6px}.term-tabs button{flex:1;background:#120a1f;color:#cbb9ee;border:1px solid #3a1d52;border-radius:10px;padding:8px;font:inherit;font-size:14px;cursor:pointer}.term-tabs button.on{background:#2a1450;color:#fff;border-color:#ff3ea5}
+.ai-log{display:flex;flex-direction:column;gap:8px;max-height:min(40vh,360px);overflow:auto;flex-shrink:0}
+.ai-msg{background:#120a1f;border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.45;white-space:pre-wrap}
+.ai-msg.user{background:#2b2210;align-self:flex-end;max-width:85%}
+.ai-msg .who{display:block;font-size:12px;color:#c9b6ff;margin-bottom:4px}
+.ai-msg pre.code{margin:6px 0;background:#05020c;border-radius:8px;padding:8px;font:12.5px/1.4 ui-monospace,monospace;color:#b7ffd6;white-space:pre-wrap;overflow:auto}
+.ai-msg .au-row .btn{padding:5px 10px;font-size:12.5px}
+.term-panel textarea[name=ask]{min-height:64px}
 .term-hist details .btn{margin-top:6px;padding:6px 12px;font-size:13px}
 .term-out{flex-shrink:0;margin:0;background:#05020c;border-radius:10px;padding:10px;font:13px/1.45 ui-monospace,monospace;color:#c9bde0;white-space:pre-wrap;min-height:1.4em;max-height:220px;overflow:auto}
 .term-out:empty{display:none}

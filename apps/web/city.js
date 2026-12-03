@@ -15,6 +15,20 @@ import { CityArcade } from './cityArcade.js';
 import { runPython } from './pyRunner.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+function bubbleSprite(text) {
+  // balão de fala: a última coisa que o morador disse
+  const cv = document.createElement('canvas'); cv.width = 640; cv.height = 200; const c = cv.getContext('2d');
+  c.font = '500 30px "Instrument Sans", system-ui, sans-serif';
+  const words = String(text).replace(/\s+/g, ' ').trim().split(' '), lines = []; let ln = '';
+  for (const w of words) { const t = ln ? ln + ' ' + w : w; if (c.measureText(t).width > 560) { lines.push(ln); ln = w; if (lines.length === 3) break; } else ln = t; }
+  if (lines.length < 3 && ln) lines.push(ln); if (lines.length === 3 && words.length) lines[2] = lines[2].replace(/\s*\S*$/, '…');
+  const h = 30 + lines.length * 38;
+  c.fillStyle = 'rgba(255,255,255,.95)'; c.beginPath(); c.roundRect(20, 10, 600, h, 24); c.fill();
+  c.beginPath(); c.moveTo(300, 10 + h); c.lineTo(320, 10 + h + 22); c.lineTo(340, 10 + h); c.fill();
+  c.fillStyle = '#141824'; c.textAlign = 'center'; c.textBaseline = 'middle'; lines.forEach((l, i) => c.fillText(l, 320, 10 + 34 + i * 38));
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false })); s.scale.set(3.2, 1, 1); s.renderOrder = 6; return s;
+}
 function labelSprite(text, mine) {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96; const c = cv.getContext('2d');
   c.font = '600 40px "Instrument Sans", system-ui, sans-serif'; const w = Math.min(500, c.measureText(text).width + 44);
@@ -196,6 +210,10 @@ export class City {
     else if (a === 'term') this.openTerminal();
     else if (a === 'term-close') this.el.querySelector('.term-panel').hidden = true;
     else if (a === 'term-run') this.runMine(t);
+    else if (a === 'term-tab') { this.termTab = t.dataset.tab; this.openTerminal(); }
+    else if (a === 'ai-send') this.askAssistant(t);
+    else if (a === 'ai-code') { this.termDraft = this.aiCodes[+t.dataset.i]; this.termTitle = this.termTitle || 'disquete do assistente'; this.termTab = 'disk'; this.openTerminal(); }
+    else if (a === 'ai-run') { this.termDraft = this.aiCodes[+t.dataset.i]; this.termTab = 'disk'; this.openTerminal(); const pn = this.el.querySelector('.term-panel'); pn.querySelector('[name=title]').value = this.termTitle = this.termTitle || 'disquete do assistente'; this.runMine(pn.querySelector('[data-act=term-run]')); }
     else if (a === 'build-close') this.el.querySelector('.build-panel').hidden = true;
     else if (a === 'build-place') this.placePiece(t);
     else if (a === 'build-undo') this.undoPiece(t);
@@ -248,6 +266,7 @@ export class City {
       name: (x) => this.byId.get(x)?.p.display_name || 'Morador',
       apply: (r, log) => {
         const w = this.byId.get(r.npc), nm = r.name; R.last = performance.now();
+        const inf = this.npcs && this.npcs.get(r.npc); if (inf && r.text) inf.last_line = r.text;
         let buildNote = null;
         if (r.build) { if (r.build.error) buildNote = `${nm} tentou construir, mas: ${r.build.error}`; else { buildNote = `🧱 ${nm} construiu “${r.build.title}” (${r.build.count} ${r.build.count === 1 ? 'peça' : 'peças'}).`; this.reloadBuilds(true); } }
         if (r.screen || r.build) this.reloadScreen();
@@ -288,6 +307,20 @@ export class City {
   }
 
 
+
+  // ---------- balões: a última fala de cada morador aparece quando você passa perto ----------
+  bubble(w, pl, now) {
+    if (w.bubbleSp) {
+      if (now > w.bubbleUntil || w.chatting) { w.g.remove(w.bubbleSp); w.bubbleSp.material.map.dispose(); w.bubbleSp.material.dispose(); w.bubbleSp = null; }
+      return;
+    }
+    const info = this.npcs && this.npcs.get(w.id), line = info && info.last_line;
+    if (!line || w.chatting || now < (w.bubbleNext || 0)) return;
+    if (pl.g.position.distanceTo(w.g.position) > 7) return;
+    w.bubbleSp = bubbleSprite(line); w.bubbleSp.position.y = w.label.position.y + 0.85; w.g.add(w.bubbleSp);
+    w.bubbleUntil = now + 7000; w.bubbleNext = now + 150000;
+  }
+  async refreshNpcLines() { try { if (this.api.npcFresh) this.npcs = await this.api.npcFresh(); } catch (e) {} }
   // ---------- onde você parou ----------
   async loadPos(id) {
     if (!id || id === 'visitante') return null;
@@ -309,7 +342,7 @@ export class City {
   }
   // ---------- tela do computador e energia ----------
   async reloadScreen() {
-    this.reloadRuns(); this.processPending();
+    this.reloadRuns(); this.processPending(); if ((this.screenTicks = (this.screenTicks || 0) + 1) % 4 === 0) this.refreshNpcLines();
     if (!this.obras || !this.api.cityScreen) return;
     try {
       const [lines, energy, project] = await Promise.all([this.api.cityScreen(), this.api.cityEnergy(), this.api.cityProject()]);
@@ -346,7 +379,10 @@ export class City {
   }
   openTerminal() {
     const pnl = this.el.querySelector('.term-panel');
+    this.termTab = this.termTab || 'disk';
+    if (this.termTab === 'ai') return this.openAssistant();
     pnl.innerHTML = `<div class="phead"><b>🕹️ Terminal Python</b><button class="x" data-act="term-close" aria-label="Fechar">×</button></div>
+      <div class="term-tabs"><button class="on" data-act="term-tab" data-tab="disk">💾 Disquetes</button><button data-act="term-tab" data-tab="ai">🤖 Assistente <i class="ia-tag">IA</i></button></div>
       <p class="sub">Python de verdade, rodando isolado no seu navegador: sem internet e sem acesso à sua conta. Só a biblioteca padrão, até 8 segundos. O que você roda aparece na tela do fliperama para todo mundo.</p>
       <input name="title" maxlength="60" placeholder="Nome do disquete (ex.: calculadora de vigas)" value="${esc(this.termTitle || '')}">
       <textarea name="code" spellcheck="false" rows="7" placeholder="print('olá, cidade!')">${esc(this.termDraft || '')}</textarea>
@@ -385,6 +421,41 @@ export class City {
       else out.textContent = 'O terminal está ocupado com outro código. Tente de novo em instantes.';
     } catch (e) { out.className = 'term-out err'; out.textContent = e.message || 'Não foi possível rodar agora.'; }
     finally { btn.disabled = false; }
+  }
+
+  // ---------- assistente do terminal: uma IA (GPT-OSS) que ajuda a programar ----------
+  async openAssistant() {
+    const pnl = this.el.querySelector('.term-panel');
+    pnl.innerHTML = `<div class="phead"><b>🕹️ Terminal Python</b><button class="x" data-act="term-close" aria-label="Fechar">×</button></div>
+      <div class="term-tabs"><button data-act="term-tab" data-tab="disk">💾 Disquetes</button><button class="on" data-act="term-tab" data-tab="ai">🤖 Assistente <i class="ia-tag">IA</i></button></div>
+      <p class="sub">Converse com o assistente do terminal, uma IA (GPT-OSS 120B). Ele escreve e corrige código para o fliperama; mande o código direto para o editor ou grave como disquete. Esta conversa é só sua.</p>
+      <div class="ai-log" aria-live="polite"></div>
+      <textarea name="ask" rows="3" placeholder="Ex.: faz um disquete que desenha o computador gigante em ASCII"></textarea>
+      <div class="au-row"><button class="btn pri" data-act="ai-send">Enviar</button></div>`;
+    pnl.hidden = false;
+    const ta = pnl.querySelector('[name=ask]');
+    ta.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.askAssistant(pnl.querySelector('[data-act=ai-send]')); } };
+    ta.onkeyup = (e) => e.stopPropagation();
+    if (!this.aiHist) { try { this.aiHist = this.api.terminalHistory ? await this.api.terminalHistory() : []; } catch (e) { this.aiHist = []; } }
+    this.renderAssistant();
+  }
+  renderAssistant() {
+    const log = this.el.querySelector('.term-panel .ai-log'); if (!log) return;
+    this.aiCodes = [];
+    const fmt = (txt) => esc(txt).replace(/```(?:python|py)?\n([\s\S]*?)```/g, (_, code) => {
+      const i = this.aiCodes.push(code.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'")) - 1;
+      return `<pre class="code">${code}</pre><div class="au-row"><button class="btn" data-act="ai-code" data-i="${i}">Pôr no editor</button><button class="btn" data-act="ai-run" data-i="${i}">💾 Gravar e inserir</button></div>`;
+    });
+    log.innerHTML = (this.aiHist || []).length ? this.aiHist.map(m => `<div class="ai-msg ${m.role}">${m.role === 'ai' ? '<b class="who">Assistente <i class="ia-tag">IA</i></b>' : ''}${fmt(m.content)}</div>`).join('') : '<p class="sub">Pergunte qualquer coisa sobre Python ou peça um programa para o fliperama.</p>';
+    log.scrollTop = log.scrollHeight;
+  }
+  async askAssistant(btn) {
+    if (this.api.member === false) { this.toast('Crie sua conta para usar o assistente.'); return; }
+    const ta = this.el.querySelector('.term-panel [name=ask]'), text = ta.value.trim(); if (!text) return;
+    ta.value = ''; (this.aiHist ||= []).push({ role: 'user', content: text }, { role: 'ai', content: '…' }); this.renderAssistant(); btn.disabled = true;
+    try { const r = await this.api.terminalSay(text); this.aiHist[this.aiHist.length - 1] = { role: 'ai', content: r.reply, model: r.model }; }
+    catch (e) { this.aiHist[this.aiHist.length - 1] = { role: 'ai', content: e.message || 'O assistente não respondeu agora.' }; }
+    finally { btn.disabled = false; this.renderAssistant(); }
   }
   // ---------- obra coletiva ----------
   async reloadBuilds(announce) {
@@ -496,6 +567,7 @@ export class City {
       if (w.mine) continue;
       const g = w.g, vis = g.position.distanceTo(cp) < far; g.visible = vis;
       if (w.mode === 'remote' && now - w.seen > 6000) { w.mode = 'npc'; w.node = [2, 2]; this.pickTarget(w); }
+      if (w.ai && vis) this.bubble(w, pl, now);
       if (w.workT > 0 && w.mode === 'npc' && !w.chatting) {
         w.workT -= dt; const to = w.workAt.clone().sub(g.position); to.y = 0; const d = to.length();
         if (d > 0.5) { to.multiplyScalar(1 / d); const before = g.position.clone(); g.position.addScaledVector(to, Math.min(d, 2.4 * dt)); this.collide(g.position, 0.3); if (g.position.distanceTo(before) < 0.01) g.position.copy(w.workAt); const want = Math.atan2(to.x, to.z); let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 6); w.speed = 0.7; }

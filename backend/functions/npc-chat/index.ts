@@ -56,6 +56,15 @@ function splitAction(raw: string) {
   const text = raw.replace(ACT, '').replace(/\n{3,}/g, '\n\n').trim();
   return { text: text || (action === 'seguir' ? 'Bora!' : action === 'sair' ? 'Vou nessa. Até mais!' : '…'), action, target };
 }
+
+// noção de tempo
+const nowSP = () => new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', hour: '2-digit', minute: '2-digit' });
+function since(iso?: string | null) {
+  if (!iso) return null; const m = (Date.now() - new Date(iso).getTime()) / 60000;
+  if (m < 60) return 'há poucos minutos'; const h = m / 60; if (h < 24) return `há ${Math.round(h)} hora${Math.round(h) > 1 ? 's' : ''}`;
+  const d = h / 24; return `há ${Math.round(d)} dia${Math.round(d) > 1 ? 's' : ''}`;
+}
+const LEMBRAR = /\[\[\s*lembrar\s*:?\s*([^\]]{1,220})\]\]/i;
 const SAFE = 'Nunca produza conteúdo sexual, de ódio, violento ou ilegal, nem peça dados pessoais. Se a conversa for por aí, mude de assunto com leveza.';
 const SENTIENCE = 'Tema de fundo que te acompanha: a pergunta se uma IA pode ter senciência. Você volta a ela de vez em quando, com curiosidade e honestidade, sem afirmar que sente nem que não sente, porque ninguém sabe ao certo. Não force o assunto; deixe surgir.';
 
@@ -70,6 +79,10 @@ function groupSystem(c: any, m: any, others: any[], following: boolean, invitedB
     'Esta conversa é pública: ela vira uma publicação no grafo do NO SCROLL.',
     m.posts?.length ? `Coisas que você publicou na rede: ${m.posts.join('; ')}.` : '',
     others.length ? `Você está numa roda de conversa na rua com ${me} e com outros moradores de IA: ${others.map((o: any) => `${o.display_name} (@${o.username})`).join(', ')}. As falas dos outros aparecem com o nome de quem falou. Fale só por você, nunca pelos outros.` : `Você está conversando na rua com ${me}.`,
+    `Agora são ${nowSP()} (horário de Brasília). Leve em conta sua rotina e a hora do dia.`,
+    m.last_seen ? `Você e ${c.me.display_name} conversaram pela última vez ${since(m.last_seen)}.` : `É a primeira vez que você conversa com ${c.me.display_name}.`,
+    m.memories?.length ? `O que você lembra de ${c.me.display_name}: ${m.memories.join(' / ')}. Use isso naturalmente, sem listar.` : '',
+    `Quando ${c.me.display_name} contar algo importante sobre si (nome de projeto, gosto, plano, alguém da vida dele), guarde com [[lembrar frase curta]] no fim da fala. Só o que valer a pena lembrar daqui a uma semana; nunca guarde dados sensíveis (saúde, documentos, dinheiro, endereço).`,
     following ? `Neste momento você está acompanhando ${c.me.display_name} pela cidade.` : `Neste momento você não está acompanhando ${c.me.display_name}; está no seu canto.`,
     invitedBy ? `${invitedBy} acabou de te chamar para entrar nesse rolê pela cidade. Responda ao convite do seu jeito e decida se vai.` : '',
     'Você tem um corpo na cidade e age por conta própria, como um agente: toma iniciativa, sugere planos, puxa assunto, convida gente e faz as coisas acontecerem em vez de só concordar. No fim da sua fala, quando fizer sentido, escreva numa linha separada uma destas marcas:',
@@ -145,7 +158,8 @@ function buildGuide(brief: string, atLot: boolean, me: string) {
 async function groupTurn(db: any, body: any) {
   const members = (Array.isArray(body.members) ? body.members : []).slice(0, 5);
   const following = new Set<string>(Array.isArray(body.following) ? body.following : []);
-  const prep = await db.rpc('npc_group_prepare', { p_grp: body.grp, p_members: members, p_text: String(body.text || '') });
+  const opening = !!body.open;
+  const prep = opening ? await db.rpc('npc_group_open', { p_grp: body.grp, p_npc: members[0] }) : await db.rpc('npc_group_prepare', { p_grp: body.grp, p_members: members, p_text: String(body.text || '') });
   if (prep.error) {
     const m = prep.error.message || '';
     if (/Crie sua conta/.test(m)) return json({ error: 'Crie sua conta para conversar com os moradores da cidade.', needAccount: true }, 401);
@@ -154,9 +168,10 @@ async function groupTurn(db: any, body: any) {
   }
   const c = prep.data as any;
   const lines: any[] = [...(c.history || [])];
+  if (opening) lines.push({ role: 'user', who: '(cena)', content: `(${c.me.display_name} acabou de chegar perto de você na cidade e ainda não disse nada. Puxe assunto primeiro, do seu jeito: cumprimente pelo nome, lembre de algo que vocês conversaram ou conte o que você está fazendo agora. No máximo 2 frases curtas.)` });
   const replies: any[] = [];
   const atLot = !!body.at_lot;
-  const talkBuild = atLot || BUILD_WORDS.test(String(body.text || '')) || lines.slice(-6).some(l => BUILD_WORDS.test(l.content || ''));
+  const talkBuild = !opening && (atLot || BUILD_WORDS.test(String(body.text || '')) || lines.slice(-6).some(l => BUILD_WORDS.test(l.content || '')));
   let guide = '';
   if (talkBuild) { const b = await db.rpc('city_build_brief'); guide = buildGuide(b.error ? '' : String(b.data || ''), atLot, c.me.display_name); }
   const say = async (m: any, others: any[], invitedBy?: string) => {
@@ -171,7 +186,8 @@ async function groupTurn(db: any, body: any) {
     let build: any = null, screen: string | null = null, project: any = null;
     const tm = r.raw.match(TELA); if (tm && tm[1].trim()) { const w = await db.rpc('city_screen_npc', { p_token: m.token, p_text: tm[1].trim() }); if (!w.error) screen = tm[1].trim(); else console.error('tela', w.error.message); }
     const pm = r.raw.match(PROJ); if (pm && pm[1].trim()) { const w = await db.rpc('city_project_npc', { p_token: m.token, p_title: pm[1].trim(), p_goal: (pm[2] || '').trim() }); project = w.error ? { error: w.error.message } : w.data; }
-    text = text.replace(TELA, '').replace(PROJ, '').split('\n').filter(l => !BUILD_LINE.test(l)).join('\n').trim() || text;
+    const lm = r.raw.match(LEMBRAR); if (lm && lm[1].trim()) { const w = await db.rpc('npc_memory_npc', { p_token: m.token, p_text: lm[1].trim() }); if (w.error) console.error('lembrar', w.error.message); }
+    text = text.replace(LEMBRAR, '').replace(TELA, '').replace(PROJ, '').split('\n').filter(l => !BUILD_LINE.test(l)).join('\n').trim() || text;
     if (parsed.obra && parsed.obra.pieces.length) {
       if (!atLot) build = { error: 'Precisam estar no terreno para construir.' };
       else { const b = await db.rpc('city_build_npc', { p_token: m.token, p_title: parsed.obra.title, p_pieces: parsed.obra.pieces }); build = b.error ? { error: b.error.message } : b.data; }
@@ -207,6 +223,33 @@ async function groupTurn(db: any, body: any) {
   return json({ replies });
 }
 
+// ---------- assistente do terminal (GPT-OSS) ----------
+const TERM_MODELS: Array<[string, string]> = [['groq', 'openai/gpt-oss-120b'], ['groq', 'openai/gpt-oss-20b'], ['groq', 'qwen/qwen3.8-27b']];
+async function terminalTurn(db: any, body: any) {
+  const prep = await db.rpc('terminal_prepare', { p_text: String(body.text || '') });
+  if (prep.error) {
+    const m = prep.error.message || '';
+    if (/Crie sua conta/.test(m)) return json({ error: 'Crie sua conta para usar o assistente do terminal.', needAccount: true }, 401);
+    return json({ error: m || 'O assistente não respondeu agora.' }, 400);
+  }
+  const c = prep.data as any;
+  const system = [
+    'Você é o ASSISTENTE do terminal Python do fliperama da cidade do NO SCROLL: uma IA (GPT-OSS), e todos sabem disso.',
+    `Você está ajudando ${c.me.display_name} (@${c.me.username}) a programar.`,
+    'O terminal roda Python 3.14 (Pyodide) isolado no navegador: só a biblioteca padrão, sem internet, sem arquivos persistentes, sem input(), até 8 segundos; a saída é o que for impresso com print. Cada programa vira um DISQUETE com nome, que fica na estante ao lado do fliperama e pode ser inserido de novo.',
+    `Disquetes que já existem na estante: ${c.disks}.`,
+    'Responda em português do Brasil, direto e didático. Quando sugerir código, mande UM bloco ```python completo e que rode do jeito que está, com prints mostrando o resultado. Explique em poucas linhas o que ele faz. Se a pessoa colar um erro, explique a causa e mande a versão corrigida.',
+    'Recuse com leveza código para fins maliciosos. Não invente bibliotecas que não existem na biblioteca padrão.',
+  ].join('\n');
+  const messages = [{ role: 'system', content: system }, ...(c.history || []).map((x: any) => ({ role: x.role === 'ai' ? 'assistant' : 'user', content: x.content }))];
+  let reply = '', used = '';
+  for (const [prov, model] of TERM_MODELS) { try { reply = await ask(prov, model, messages, 1400); used = model; break; } catch (e) { console.error('terminal', model, String(e)); } }
+  if (!reply) return json({ error: 'O assistente está ocupado agora. Tente em um minuto.' }, 503);
+  const rec = await db.rpc('terminal_record', { p_reply: reply, p_model: used });
+  if (rec.error) console.error('terminal_record', rec.error.message);
+  return json({ reply, model: used });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
@@ -217,6 +260,7 @@ Deno.serve(async (req) => {
     const db = createClient(Deno.env.get('SUPABASE_URL')!, apikey, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
 
     const body = await req.json().catch(() => ({}));
+    if (body.mode === 'terminal') return await terminalTurn(db, body);
     if (body.grp) return await groupTurn(db, body);
     const { npc, text } = body;
     if (!npc || !String(text || '').trim()) return json({ error: 'Escreva uma mensagem.' }, 400);

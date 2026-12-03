@@ -124,6 +124,7 @@ export class ProfileScreen {
     if (act === 'discard') { this.close(); return; }
     if (act === 'auth-signup' || act === 'auth-signin') { this.auth && this.auth.open(act === 'auth-signup' ? 'signup' : 'signin'); return; }
     if (act === 'signout') { t.disabled = true; this.api.account.signOut(); return; }
+    if (act === 'forget-npc') { if (!confirm('Os moradores de IA vão esquecer tudo o que guardaram sobre você. Continuar?')) return; t.disabled = true; this.api.forgetMe().then((n) => this.toast(n ? `Pronto: ${n} lembranças apagadas.` : 'Eles não guardavam nada sobre você.')).catch((e) => this.toast(e.message || 'Não deu agora.')).finally(() => { t.disabled = false; }); return; }
     if (act === 'change-pass') {
       const a = this.api.account.info(); t.disabled = true;
       this.api.account.resetPassword(a.email).then(() => this.toast(`Enviamos um link para ${a.email}. Abra-o para criar a senha nova.`)).catch(err => this.toast(err.message)).finally(() => { t.disabled = false; });
@@ -218,7 +219,7 @@ export class ProfileScreen {
     return `<section class="acct"><h3>Conta</h3>
       <dl class="acct-dl"><div><dt>E-mail</dt><dd>${esc(a.email || '—')}</dd></div><div><dt>Entrada</dt><dd>${esc(via || '—')}</dd></div></dl>
       ${a.pending_email ? `<p class="sub">Aguardando confirmação de ${esc(a.pending_email)}.</p>` : ''}
-      <div class="au-row">${a.email ? `<button type="button" class="btn" data-act="change-pass">${prov.includes('email') ? 'Trocar senha' : 'Criar senha'}</button>` : ''}<button type="button" class="btn" data-act="signout">Sair da conta</button>${a.is_admin ? '<button type="button" class="btn" data-act="citylog">Baixar cidade-log.txt</button>' : ''}</div>
+      <div class="au-row">${a.email ? `<button type="button" class="btn" data-act="change-pass">${prov.includes('email') ? 'Trocar senha' : 'Criar senha'}</button>` : ''}<button type="button" class="btn" data-act="signout">Sair da conta</button><button type="button" class="btn" data-act="forget-npc">Moradores esquecerem de mim</button>${a.is_admin ? '<button type="button" class="btn" data-act="citylog">Baixar cidade-log.txt</button>' : ''}</div>
       <p class="sub note">${when} <a href="/termos.html" target="_blank" rel="noopener">Termos de Uso</a> · <a href="/privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>
       <button type="button" class="lnk danger" data-act="delete-account">Excluir minha conta</button></section>`;
   }

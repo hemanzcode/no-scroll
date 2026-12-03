@@ -161,6 +161,10 @@ export async function connectSupabase(url, key, wait = 6000) {
       if (!this.npcs) { try { this.npcs = new Map((ok(await sb.rpc('npc_list')) || []).map(n => [n.id, n])); } catch (e) { this.npcs = new Map(); } }
       return this.npcs;
     },
+    async npcFresh() { this.npcs = null; return this.npcList(); },
+    terminalSay(text) { return this.npcSay(null, null, { mode: 'terminal', text }); },
+    terminalHistory: async () => (me ? ok(await sb.rpc('terminal_history')) : []) || [],
+    forgetMe: async () => ok(await sb.rpc('npc_forget_me')),
     npcThread: async (id) => (me ? ok(await sb.rpc('npc_thread', { p_npc: id })) : []) || [],
     cityBuilds: async () => ok(await sb.rpc('city_build_list')) || [],
     cityEnergy: async () => ok(await sb.rpc('city_energy_info')),
