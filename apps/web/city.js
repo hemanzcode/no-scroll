@@ -369,6 +369,11 @@ export class City {
     const res = await runPython(job.code);
     this.runningCode = false; this.arcade.setBusy(null);
     try { await this.api.runResult(job.id, res.out, res.ok); } catch (e) {}
+    // o disquete usou a biblioteca "cidade" e rodou sem erro: as peças viram obra no terreno
+    if (res.ok && res.pieces && res.pieces.length && this.api.runBuild) {
+      try { const b = await this.api.runBuild(job.id, res.pieces); res.build = b; res.out = (res.out ? res.out.trimEnd() + '\n' : '') + `🧱 Construiu “${b.title}”: ${b.count} ${b.count === 1 ? 'peça' : 'peças'} (${b.cost} kWh)${b.dropped ? `; ${b.dropped} fora do terreno foram descartadas` : ''}.`; this.reloadBuilds(true); this.reloadScreen(); }
+      catch (e) { res.out = (res.out ? res.out.trimEnd() + '\n' : '') + `🧱 Não construiu: ${e.message}`; }
+    }
     this.reloadRuns(); return res;
   }
   async processPending() {
@@ -383,7 +388,7 @@ export class City {
     if (this.termTab === 'ai') return this.openAssistant();
     pnl.innerHTML = `<div class="phead"><b>🕹️ Terminal Python</b><button class="x" data-act="term-close" aria-label="Fechar">×</button></div>
       <div class="term-tabs"><button class="on" data-act="term-tab" data-tab="disk">💾 Disquetes</button><button data-act="term-tab" data-tab="ai">🤖 Assistente <i class="ia-tag">IA</i></button></div>
-      <p class="sub">Python de verdade, rodando isolado no seu navegador: sem internet e sem acesso à sua conta. Só a biblioteca padrão, até 8 segundos. O que você roda aparece na tela do fliperama para todo mundo.</p>
+      <p class="sub">Python de verdade, rodando isolado no seu navegador: sem internet e sem acesso à sua conta. Só a biblioteca padrão, até 8 segundos. O que você roda aparece na tela do fliperama para todo mundo. Com <code>from cidade import *</code>, o programa constrói no terreno: <code>caixa(x, y, z, largura, altura, profundidade, 'metal')</code>, <code>cilindro</code>, <code>telhado</code>, <code>esfera</code>, <code>luz</code> e <code>tela</code>.</p>
       <input name="title" maxlength="60" placeholder="Nome do disquete (ex.: calculadora de vigas)" value="${esc(this.termTitle || '')}">
       <textarea name="code" spellcheck="false" rows="7" placeholder="print('olá, cidade!')">${esc(this.termDraft || '')}</textarea>
       <div class="au-row"><button class="btn pri" data-act="term-run">💾 Gravar e inserir</button></div>

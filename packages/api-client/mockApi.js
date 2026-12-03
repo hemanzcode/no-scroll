@@ -36,6 +36,7 @@ export const api = {
   terminalHistory: async () => [],
   forgetMe: async () => 0,
   diskList: async () => [],
+  async runBuild() { throw new Error('A obra funciona na versão conectada ao banco.'); },
   async runAdd() { throw new Error('O terminal funciona na versão conectada ao banco.'); },
   runClaim: async () => null,
   runResult: async () => {},

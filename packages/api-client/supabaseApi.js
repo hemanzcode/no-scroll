@@ -170,6 +170,7 @@ export async function connectSupabase(url, key, wait = 6000) {
     cityEnergy: async () => ok(await sb.rpc('city_energy_info')),
     runList: async () => ok(await sb.rpc('city_run_list')) || [],
     async runAdd(code, title, disk) { if (account && account.visitor) throw accountError('Crie sua conta para usar o terminal.'); return ok(await sb.rpc('city_run_add', { p_code: code || null, p_title: title || null, p_disk: disk ?? null })); },
+    runBuild: async (id, pieces) => ok(await sb.rpc('city_build_from_run', { p_run: id, p_pieces: pieces })),
     diskList: async () => ok(await sb.rpc('city_disk_list')) || [],
     runClaim: async (id) => (me && !(account && account.visitor) ? ok(await sb.rpc('city_run_claim', { p_id: id ?? null })) : null),
     runResult: async (id, out, okk) => ok(await sb.rpc('city_run_result', { p_id: id, p_output: out, p_ok: okk })),
