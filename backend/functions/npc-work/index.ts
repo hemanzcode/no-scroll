@@ -67,6 +67,10 @@ function parseObra(raw: string) {
   return { text: raw.replace(OBRA, '').trim(), obra: { title: (m[1] || 'Obra').replace(/["“”]/g, '').trim().slice(0, 80) || 'Obra', pieces } };
 }
 
+const PYBLOCK = /\[\[\s*python\s*([^\]\n]*)\]\]([\s\S]*?)(\[\[\s*\/\s*python\s*\]\]|$)/i;
+const INSERIR = /\[\[\s*inserir\s+([^\]\n]{1,60})\]\]/i;
+// disquete novo: [[python Nome]] código [[/python]]
+const pyDisk = (raw: string) => { const m = raw.match(PYBLOCK); if (!m) return null; const code = m[2].replace(/^\s*```(?:python|py)?\s*$/gim, '').replace(/^\n+|\s+$/g, '').slice(0, 6000); return code ? { title: m[1].replace(/["“”]/g, '').trim().slice(0, 60), code } : null; };
 const TELA = /\[\[\s*tela\s*:?\s*([^\]]{1,400})\]\]/i;
 
 function systemFor(n: any, brief: string, crew: string) {
@@ -79,6 +83,7 @@ function systemFor(n: any, brief: string, crew: string) {
     'Faça UMA etapa pequena e concreta, coerente com o que já existe (não repita o que já está pronto, continue de onde a equipe parou). Use no máximo 10 peças: a obra é feita devagar, ao longo de dias. Escreva exatamente neste formato:',
     '[[obra Nome curto da etapa]]\ncaixa x y z largura altura profundidade material giro\ncilindro x y z diametro altura 0 material\ntelhado x y z largura altura profundidade material giro\nesfera x y z diametro 0 0 material\ntela x y z largura altura espessura giro\nluz x y z\n[[/obra]]\n[[tela uma linha curta para o terminal, no estilo de log, contando o que você fez]]\nNOTA: uma frase sua sobre o próximo passo, para a equipe.',
     'Materiais: pedra, tijolo, madeira, concreto, vidro, telha, metal, grama, agua, branco, preto. A peça "tela" é um painel que mostra o terminal da cidade nas duas faces largas; com giro 90 ela fica virada para a entrada (x = 0). Largura vai no eixo x, profundidade no eixo z; giro 90 troca os dois.',
+    'TERMINAL PYTHON: na entrada do terreno há um fliperama que é um terminal Python de verdade. Cada programa é um DISQUETE com nome. Para gravar um disquete novo e inseri-lo no fliperama, escreva depois do bloco de obra (opcional): [[python Nome do disquete]] (linha nova, o código, linha nova) [[/python]]. Para inserir de novo um disquete que já está na estante: [[inserir Nome ou #número]]. Só a biblioteca padrão, sem internet, até 8 segundos; use print para mostrar resultados. A saída aparece na tela do fliperama e você vê o resultado no próximo turno (está no resumo do terminal), então pode corrigir e tentar de novo. Teste coisas úteis ou divertidas: cálculos da estrutura, desenhos em texto, pequenas simulações.',
     'Pense como engenheiro: base firme, depois estrutura, depois detalhes. Peças fora do terreno ou acima de 16 m são descartadas. Se a energia estiver baixa, faça uma etapa pequena.',
   ].join('\n');
 }
@@ -100,6 +105,9 @@ Deno.serve(async (req) => {
       try { raw = await ask(prov, model, messages, 750); used = model; break; } catch (e) { console.error('modelo', prov, model, String(e)); }
     }
     if (!raw) { await db.rpc('npc_work_save', { p_token: token, p_title: null, p_pieces: null, p_screen: null, p_note: 'modelos indisponíveis', p_model: null }); return json({ error: 'sem modelo' }, 503); }
+    const disk = pyDisk(raw);
+    if (disk) { const w = await db.rpc('npc_work_code', { p_token: token, p_code: disk.code, p_title: disk.title || null }); if (w.error) console.error('npc_work_code', w.error.message); }
+    raw = raw.replace(PYBLOCK, '').trim();
     const { obra, text } = parseObra(raw);
     const tela = (raw.match(TELA) || [])[1] || '';
     const note = ((text.replace(TELA, '').match(/NOTA:\s*([^\n]+)/i) || [])[1] || text.replace(TELA, '').trim().split('\n')[0] || '').slice(0, 300);

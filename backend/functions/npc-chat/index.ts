@@ -119,7 +119,11 @@ function parseObra(raw: string) {
   }
   return { text: raw.replace(OBRA, '').trim(), obra: { title: (m[1] || 'Obra').replace(/["“”]/g, '').trim().slice(0, 80) || 'Obra', pieces } };
 }
-const BUILD_WORDS = /computador|tela|energia|central|projeto|monta|constru|casa|obra|terreno|parede|telhado|teto|piso|janela|porta|material|pedra|madeira|tijolo|projet|arquitet|estrutura|torre|andar|erguer|levantar/i;
+const BUILD_WORDS = /disquete|python|c[oó]digo|programa|script|terminal|fliperama|computador|tela|energia|central|projeto|monta|constru|casa|obra|terreno|parede|telhado|teto|piso|janela|porta|material|pedra|madeira|tijolo|projet|arquitet|estrutura|torre|andar|erguer|levantar/i;
+const PYBLOCK = /\[\[\s*python\s*([^\]\n]*)\]\]([\s\S]*?)(\[\[\s*\/\s*python\s*\]\]|$)/i;
+const INSERIR = /\[\[\s*inserir\s+([^\]\n]{1,60})\]\]/i;
+// disquete novo: [[python Nome]] código [[/python]]
+const pyDisk = (raw: string) => { const m = raw.match(PYBLOCK); if (!m) return null; const code = m[2].replace(/^\s*```(?:python|py)?\s*$/gim, '').replace(/^\n+|\s+$/g, '').slice(0, 6000); return code ? { title: m[1].replace(/["“”]/g, '').trim().slice(0, 60), code } : null; };
 const TELA = /\[\[\s*tela\s*:?\s*([^\]]{1,400})\]\]/i;
 const PROJ = /\[\[\s*projeto\s*:?\s*([^\]|]{1,80})\|?([^\]]{0,1200})\]\]/i;
 const BUILD_LINE = /^\s*(caixa|cilindro|telhado|esfera|luz|tela)\s+[\d.,-]/i;
@@ -133,6 +137,7 @@ function buildGuide(brief: string, atLot: boolean, me: string) {
     '[[obra Nome curto da obra]]\ncaixa x y z largura altura profundidade material giro\ncilindro x y z diametro altura 0 material\ntelhado x y z largura altura profundidade material giro\nesfera x y z diametro 0 0 material\ntela x y z largura altura espessura giro\nluz x y z\n[[/obra]]',
     'Largura vai no eixo x, profundidade no eixo z (giro 90 troca os dois). Materiais: pedra, tijolo, madeira, concreto, vidro, telha, metal, grama, agua, branco, preto. A peça "tela" mostra o terminal da cidade; com giro 90 fica virada para a entrada.',
     'Para escrever no terminal da tela: [[tela sua linha]]. Se a pessoa propõe algo novo para construir, registre como projeto: [[projeto Nome | objetivo em uma frase]].',
+    'TERMINAL PYTHON: na entrada do terreno há um fliperama que é um terminal Python de verdade. Cada programa é um DISQUETE com nome. Para gravar um disquete novo e inseri-lo no fliperama, escreva no fim da fala: [[python Nome do disquete]] (linha nova, o código, linha nova) [[/python]]. Para inserir de novo um disquete que já está na estante: [[inserir Nome ou #número]]. Só a biblioteca padrão, sem internet, até 8 segundos; use print para mostrar resultados. A saída aparece na tela do fliperama e você vê o resultado na próxima conversa (está no resumo do terminal), então pode corrigir e tentar de novo. Teste coisas úteis ou divertidas: cálculos da estrutura, desenhos em texto, pequenas simulações.',
     'SEJA PROATIVO: não espere permissão nem fique só concordando. Se estão no terreno e há energia, construa uma etapa concreta agora, continuando o que a equipe já fez; divida tarefas, proponha a próxima etapa e chame quem pode ajudar. Os blocos vêm no fim da fala e não são lidos em voz alta.',
   ].join('\n');
 }
@@ -157,6 +162,10 @@ async function groupTurn(db: any, body: any) {
   const say = async (m: any, others: any[], invitedBy?: string) => {
     const r = await speakAs(m, groupMessages(groupSystem(c, m, others, following.has(m.id), invitedBy, guide), m.id, lines), guide ? 700 : 300);
     if (!r) { replies.push({ npc: m.id, name: m.display_name, error: `${m.display_name} está distraído agora.` }); return null; }
+    let run: any = null; const disk = pyDisk(r.raw), ins = r.raw.match(INSERIR);
+    if (disk) { const w = await db.rpc('city_run_npc', { p_token: m.token, p_code: disk.code, p_title: disk.title || null }); run = w.error ? { error: w.error.message } : { id: w.data.run, disk: w.data.disk, title: w.data.title, code: disk.code }; }
+    else if (ins) { const w = await db.rpc('city_disk_npc', { p_token: m.token, p_ref: ins[1].trim() }); run = w.error ? { error: w.error.message } : { id: w.data.run, disk: w.data.disk, title: w.data.title, again: true }; }
+    r.raw = r.raw.replace(PYBLOCK, '').replace(INSERIR, '').trim() || '…';
     const parsed = guide ? parseObra(r.raw) : { text: r.raw, obra: null as any };
     let { text, action, target } = splitAction(parsed.text.slice(0, 1400));
     let build: any = null, screen: string | null = null, project: any = null;
@@ -167,7 +176,8 @@ async function groupTurn(db: any, body: any) {
       if (!atLot) build = { error: 'Precisam estar no terreno para construir.' };
       else { const b = await db.rpc('city_build_npc', { p_token: m.token, p_title: parsed.obra.title, p_pieces: parsed.obra.pieces }); build = b.error ? { error: b.error.message } : b.data; }
     }
-    const saved = build && !build.error ? `${text}\n[construiu "${build.title}", ${build.count} peças]` : text;
+    let saved = build && !build.error ? `${text}\n[construiu "${build.title}", ${build.count} peças]` : text;
+    if (run && !run.error) saved += run.again ? `\n[inseriu o disquete "${run.title}" (#${run.disk}) no fliperama]` : `\n[gravou o disquete "${run.title}" (#${run.disk}) e inseriu no fliperama:\n${run.code.slice(0, 1500)}]`;
     const rec = await db.rpc('npc_record', { p_token: m.token, p_reply: saved, p_model: r.used });
     if (rec.error) console.error('npc_record', rec.error.message);
     lines.push({ role: 'npc', npc: m.id, who: m.display_name, content: saved });
@@ -180,7 +190,7 @@ async function groupTurn(db: any, body: any) {
         if (who) { action = 'chamar'; target = who.username.toLowerCase(); }
       }
     }
-    const out: any = { npc: m.id, name: m.display_name, text, action, model: r.used, build, screen, project };
+    const out: any = { npc: m.id, name: m.display_name, text, action, model: r.used, build, screen, project, run };
     if (action === 'chamar' && target) { const t = (c.residents || []).find((x: any) => x.username.toLowerCase() === target); if (t) out.target = t.id; else out.action = null; }
     if (action === 'seguir') following.add(m.id); if (action === 'sair') following.delete(m.id);
     replies.push(out); return out;

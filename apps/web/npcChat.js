@@ -87,7 +87,7 @@ export function openNpcChat({ api, npc, toast, onNeedAccount, onClose, group }) 
           if (x.error) { line('sys', x.error); continue; }
           line('npc', x.text, many || (r.replies.length > 1) || x.npc !== npc.id ? x.name : null);
           speak(x.npc, x.text, true);
-          const note = group.apply(x); if (note) line('sys', note);
+          const note = group.apply(x, (t) => line('sys', t)); if (note) line('sys', note);
         }
         head();
       } else { const r = await api.npcSay(npc.id, t); wait.classList.remove('typing'); wait.textContent = r.reply; speak(npc.id, r.reply); }

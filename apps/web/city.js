@@ -11,6 +11,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildCity, P, HALF, LINES, WALK_OFF, LOT } from './cityWorld.js';
 import { CityBuilds, PRESETS, MATERIAL_NAMES } from './cityBuilds.js';
+import { CityArcade } from './cityArcade.js';
+import { runPython } from './pyRunner.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function labelSprite(text, mine) {
@@ -38,6 +40,8 @@ export class City {
       <div class="joy" ${this.mobile ? '' : 'hidden'}><i></i></div>
       <button class="btn pri build-btn" data-act="build" hidden>🧱 Construir</button>
       <aside class="build-panel" hidden></aside>
+      <button class="btn term-btn" data-act="term" hidden>🕹️ Terminal</button>
+      <aside class="term-panel" hidden></aside>
       <div class="role-chip" hidden><span></span><button class="btn" data-act="talk-role">Conversar</button><button class="btn" data-act="end-role">Encerrar</button></div>
       <aside class="pcard" hidden></aside>`;
     document.body.append(el);
@@ -49,7 +53,7 @@ export class City {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1400);
     this.world = buildCity(this.scene, r, { mobile: this.mobile }); this.buildings = this.world.colliders;
-    this.obras = new CityBuilds(this.scene, this.mobile); this.reloadBuilds(); this.reloadScreen(); this.buildPoll = setInterval(() => this.reloadBuilds(), 90000); this.screenPoll = setInterval(() => this.reloadScreen(), 30000);
+    this.obras = new CityBuilds(this.scene, this.mobile); this.arcade = new CityArcade(this.scene, this.buildings); this.reloadBuilds(); this.reloadScreen(); this.buildPoll = setInterval(() => this.reloadBuilds(), 90000); this.screenPoll = setInterval(() => this.reloadScreen(), 30000);
     if (!this.mobile) {
       this.composer = new EffectComposer(r); this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.5, 0.82); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
@@ -146,7 +150,9 @@ export class City {
     ray.setFromCamera(new THREE.Vector2(((x - b.left) / b.width) * 2 - 1, -((y - b.top) / b.height) * 2 + 1), this.camera);
     const objs = []; for (const w of this.walkers) if (w.g.visible) objs.push(w.g);
     if (this.obras) objs.push(this.obras.group);
+    if (this.arcade) objs.push(this.arcade.group);
     const hit = ray.intersectObjects(objs, true)[0]; const w = hit && hit.object.userData.walker, ob = hit && hit.object.userData.build;
+    if (hit && hit.object.userData.arcade) { this.openTerminal(); return; }
     if (w) this.showCard(w); else if (ob) this.showBuild(ob); else this.el.querySelector('.pcard').hidden = true;
   }
   async showCard(w) {
@@ -187,6 +193,9 @@ export class City {
     else if (a === 'edit') { this.close(); this.onEditAvatar && this.onEditAvatar(); }
     else if (a === 'close-card') this.el.querySelector('.pcard').hidden = true;
     else if (a === 'build') this.openBuildPanel();
+    else if (a === 'term') this.openTerminal();
+    else if (a === 'term-close') this.el.querySelector('.term-panel').hidden = true;
+    else if (a === 'term-run') this.runMine(t);
     else if (a === 'build-close') this.el.querySelector('.build-panel').hidden = true;
     else if (a === 'build-place') this.placePiece(t);
     else if (a === 'build-undo') this.undoPiece(t);
@@ -237,11 +246,13 @@ export class City {
       grp, members, following: () => [...R.following],
       extra: () => ({ at_lot: !!(this.obras && this.player && this.obras.inside(this.player.g.position, 2)) }),
       name: (x) => this.byId.get(x)?.p.display_name || 'Morador',
-      apply: (r) => {
+      apply: (r, log) => {
         const w = this.byId.get(r.npc), nm = r.name; R.last = performance.now();
         let buildNote = null;
         if (r.build) { if (r.build.error) buildNote = `${nm} tentou construir, mas: ${r.build.error}`; else { buildNote = `🧱 ${nm} construiu “${r.build.title}” (${r.build.count} ${r.build.count === 1 ? 'peça' : 'peças'}).`; this.reloadBuilds(true); } }
         if (r.screen || r.build) this.reloadScreen();
+        if (r.run && !r.run.error) { const what = r.run.again ? `inseriu o disquete “${r.run.title}”` : `gravou o disquete “${r.run.title}” e inseriu`; if (log) log(`💾 ${nm} ${what} no fliperama…`); this.execRun(r.run.id, nm).then((res) => { if (res && log) log(`🐍 Saída${res.ok ? '' : ' (erro)'}:\n${res.out.slice(0, 700)}`); }); }
+        else if (r.run && r.run.error) buildNote = [buildNote, `🐍 ${nm} tentou usar o terminal, mas: ${r.run.error}`].filter(Boolean).join('\n');
         if (r.screen) buildNote = [buildNote, `🖥️ ${nm} escreveu na tela: “${r.screen}”`].filter(Boolean).join('\n');
         if (r.project && !r.project.error) buildNote = [buildNote, `📐 Novo projeto da turma: “${r.project.title}”.`].filter(Boolean).join('\n');
         const note = (() => {
@@ -298,6 +309,7 @@ export class City {
   }
   // ---------- tela do computador e energia ----------
   async reloadScreen() {
+    this.reloadRuns(); this.processPending();
     if (!this.obras || !this.api.cityScreen) return;
     try {
       const [lines, energy, project] = await Promise.all([this.api.cityScreen(), this.api.cityEnergy(), this.api.cityProject()]);
@@ -305,6 +317,74 @@ export class City {
       if (this.world.power) this.world.power.userData.level = energy ? 0.35 + 0.65 * energy.amount / energy.cap : 1;
       const e = this.el && this.el.querySelector('.build-panel [data-energy]'); if (e && energy) e.textContent = `⚡ ${energy.amount}/${energy.cap} kWh na central`;
     } catch (err) { console.warn('tela', err); }
+  }
+
+  // ---------- fliperama: terminal Python ----------
+  async reloadRuns() {
+    if (!this.arcade || !this.api.runList) return;
+    try {
+      const [runs, disks] = await Promise.all([this.api.runList(), this.api.diskList ? this.api.diskList() : []]);
+      this.runs = runs; this.disks = disks; this.arcade.set(runs); this.arcade.setDisks(disks); this.renderTermHistory();
+    } catch (e) { console.warn('terminal', e); }
+  }
+  async execRun(id, who) {
+    // pega o código no banco (só um navegador roda cada código), roda isolado e devolve a saída
+    if (!this.api.runClaim || this.runningCode) return null;
+    let job = null; try { job = await this.api.runClaim(id ?? null); } catch (e) { return null; }
+    if (!job) return null;
+    this.runningCode = true; this.arcade.setBusy(`rodando o código de ${job.author || who || 'alguém'}…`);
+    const res = await runPython(job.code);
+    this.runningCode = false; this.arcade.setBusy(null);
+    try { await this.api.runResult(job.id, res.out, res.ok); } catch (e) {}
+    this.reloadRuns(); return res;
+  }
+  async processPending() {
+    // códigos que os moradores mandaram sozinhos esperam alguém na cidade para rodar
+    if (this.api.member === false || this.runningCode || !this.player || this.player.id === 'visitante') return;
+    if (!(this.runs || []).some(r => r.status !== 'pronto')) return;
+    await this.execRun(null);
+  }
+  openTerminal() {
+    const pnl = this.el.querySelector('.term-panel');
+    pnl.innerHTML = `<div class="phead"><b>🕹️ Terminal Python</b><button class="x" data-act="term-close" aria-label="Fechar">×</button></div>
+      <p class="sub">Python de verdade, rodando isolado no seu navegador: sem internet e sem acesso à sua conta. Só a biblioteca padrão, até 8 segundos. O que você roda aparece na tela do fliperama para todo mundo.</p>
+      <input name="title" maxlength="60" placeholder="Nome do disquete (ex.: calculadora de vigas)" value="${esc(this.termTitle || '')}">
+      <textarea name="code" spellcheck="false" rows="7" placeholder="print('olá, cidade!')">${esc(this.termDraft || '')}</textarea>
+      <div class="au-row"><button class="btn pri" data-act="term-run">💾 Gravar e inserir</button></div>
+      <pre class="term-out" aria-live="polite"></pre>
+      <div class="term-hist"></div>`;
+    pnl.querySelector('textarea').oninput = (e) => { this.termDraft = e.target.value; };
+    const ti = pnl.querySelector('[name=title]'); ti.oninput = (e) => { this.termTitle = e.target.value; }; ti.onkeydown = ti.onkeyup = (e) => e.stopPropagation();
+    pnl.onclick = (e) => { const b = e.target.closest('[data-disk]'); if (b) { e.stopPropagation(); this.insertDisk(+b.dataset.disk, b); } };
+    pnl.querySelector('textarea').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.runMine(pnl.querySelector('[data-act=term-run]')); } };
+    pnl.querySelector('textarea').onkeyup = (e) => e.stopPropagation();
+    pnl.hidden = false; this.renderTermHistory(); this.reloadRuns();
+  }
+  renderTermHistory() {
+    const h = this.el && this.el.querySelector('.term-panel:not([hidden]) .term-hist'); if (!h) return;
+    const disks = this.disks || [];
+    h.innerHTML = `<p class="sub"><b>💾 Estante de disquetes</b> (${disks.length})</p>` + (disks.length ? disks.map(d => `<details><summary>💾 ${esc(d.title)} · ${esc(d.who)}${d.is_agent ? ' <i class="ia-tag">IA</i>' : ''} · ${d.runs}× ${d.last_ok === true ? '· ok' : d.last_ok === false ? '· erro' : ''}</summary><pre>${esc(d.code)}</pre><button class="btn" data-disk="${d.id}">Inserir no fliperama</button></details>`).join('') : '<p class="sub">Nenhum disquete ainda. Grave o primeiro!</p>')
+      + `<p class="sub" style="margin-top:8px"><b>Últimas execuções</b></p>` + (this.runs || []).slice().reverse().map(r => `<details><summary>${esc(r.disk_title || '?')} · ${esc(r.who)} · ${r.status !== 'pronto' ? 'esperando' : r.ok ? 'ok' : 'erro'}</summary>${r.output ? `<pre class="${r.ok ? 'ok' : 'err'}">${esc(r.output)}</pre>` : ''}</details>`).join('');
+  }
+  async insertDisk(id, btn) {
+    if (this.api.member === false) { this.toast('Crie sua conta para usar o terminal.'); return; }
+    const out = this.el.querySelector('.term-panel .term-out'); btn.disabled = true; out.className = 'term-out'; out.textContent = 'Inserindo o disquete…';
+    try { const r = await this.api.runAdd(null, null, id); const res = await this.execRun(r.run); if (res) { out.className = 'term-out ' + (res.ok ? 'ok' : 'err'); out.textContent = `💾 ${r.title}\n` + res.out; } else out.textContent = 'O terminal está ocupado. Tente de novo em instantes.'; }
+    catch (e) { out.className = 'term-out err'; out.textContent = e.message || 'Não foi possível inserir agora.'; }
+    finally { btn.disabled = false; }
+  }
+  async runMine(btn) {
+    if (this.api.member === false) { this.toast('Crie sua conta para usar o terminal. Use Entrar na tela inicial.'); return; }
+    const pnl = this.el.querySelector('.term-panel'), code = pnl.querySelector('textarea').value.trim(), title = pnl.querySelector('[name=title]').value.trim(), out = pnl.querySelector('.term-out');
+    if (!code) return;
+    btn.disabled = true; out.className = 'term-out'; out.textContent = 'Rodando… (a primeira vez carrega o Python, leva alguns segundos)';
+    try {
+      const r = await this.api.runAdd(code, title);
+      const res = await this.execRun(r && r.run !== undefined ? r.run : r);
+      if (res) { out.className = 'term-out ' + (res.ok ? 'ok' : 'err'); out.textContent = res.out; }
+      else out.textContent = 'O terminal está ocupado com outro código. Tente de novo em instantes.';
+    } catch (e) { out.className = 'term-out err'; out.textContent = e.message || 'Não foi possível rodar agora.'; }
+    finally { btn.disabled = false; }
   }
   // ---------- obra coletiva ----------
   async reloadBuilds(announce) {
@@ -403,6 +483,7 @@ export class City {
       pl.speed = run ? 1 : 0.75 * mag + 0.25;
     } else pl.speed = 0;
     pl.av.update(dt, pl.speed); this.send(); this.savePos();
+    if (this.arcade) { const near = pl.g.position.distanceTo(this.arcade.position) < 4.5; if (near !== this.nearArcade) { this.nearArcade = near; this.el.querySelector('.term-btn').hidden = !near; } }
     if (this.obras) { const inLot = this.obras.inside(pl.g.position, 1.5) && this.player.id !== 'visitante'; if (inLot !== this.inLot) { this.inLot = inLot; this.el.querySelector('.build-btn').hidden = !inLot; if (!inLot) this.el.querySelector('.build-panel').hidden = true; else if (!this.lotHello) { this.lotHello = true; this.toast('Você chegou ao Terreno coletivo. Construa com o botão 🧱 ou chame os moradores para ajudar.'); } } }
 
     // os outros: andam sozinhos ou seguem quem está online
