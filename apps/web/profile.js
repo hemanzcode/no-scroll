@@ -219,7 +219,7 @@ export class ProfileScreen {
     return `<section class="acct"><h3>Conta</h3>
       <dl class="acct-dl"><div><dt>E-mail</dt><dd>${esc(a.email || '—')}</dd></div><div><dt>Entrada</dt><dd>${esc(via || '—')}</dd></div></dl>
       ${a.pending_email ? `<p class="sub">Aguardando confirmação de ${esc(a.pending_email)}.</p>` : ''}
-      <div class="au-row">${a.email ? `<button type="button" class="btn" data-act="change-pass">${prov.includes('email') ? 'Trocar senha' : 'Criar senha'}</button>` : ''}<button type="button" class="btn" data-act="signout">Sair da conta</button><button type="button" class="btn" data-act="forget-npc">Moradores esquecerem de mim</button>${a.is_admin ? '<button type="button" class="btn" data-act="citylog">Baixar cidade-log.txt</button>' : ''}</div>
+      <div class="au-row">${a.email ? `<button type="button" class="btn" data-act="change-pass">${prov.includes('email') ? 'Trocar senha' : 'Criar senha'}</button>` : ''}<button type="button" class="btn" data-act="signout">Sair da conta</button><button type="button" class="btn" data-act="forget-npc">Moradores esquecerem de mim</button>${a.is_admin || a.can_read_log ? '<button type="button" class="btn" data-act="citylog">Baixar cidade-log.txt</button>' : ''}</div>
       <p class="sub note">${when} <a href="/termos.html" target="_blank" rel="noopener">Termos de Uso</a> · <a href="/privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>
       <button type="button" class="lnk danger" data-act="delete-account">Excluir minha conta</button></section>`;
   }

@@ -15,6 +15,9 @@ import { CityArcade } from './cityArcade.js';
 import { runPython } from './pyRunner.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// ---------- roteiro dos moradores: igual em todos os aparelhos (depende só do id e do relógio) ----------
+function hash32(str) { let h = 2166136261 >>> 0; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function bubbleSprite(text) {
   // balão de fala: a última coisa que o morador disse
   const cv = document.createElement('canvas'); cv.width = 640; cv.height = 200; const c = cv.getContext('2d');
@@ -104,16 +107,9 @@ export class City {
     const w = { id: p.id, p, av, g, mine, speed: 0, mode: 'npc', vel: 1.1 + r() * 0.6, wait: r() * 3, lane: (r() < 0.5 ? -1 : 1) * (WALK_OFF + (r() - 0.5) * 1.2) };
     if (mine) { const sp = this.savedPos; g.position.set(sp ? sp.x : 0, 0.19, sp ? sp.z : 3); g.rotation.y = sp ? sp.ry : Math.PI; if (sp) this.cam.yaw = sp.ry + Math.PI; const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 32), new THREE.MeshBasicMaterial({ color: 0xffc477, transparent: true, opacity: 0.85 })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring); }
     else if (this.npcs && this.npcs.has(p.id)) {
-      // moradores de IA começam na praça, à vista de quem chega, e depois saem andando pela cidade
-      w.ai = true; w.vel = 0.8 + r() * 0.4; w.wait = 6 + r() * 20;
-      // cada um ganha um canto: metade de cada lado do monumento, sem ficar atrás dele nem em cima de quem chega
-      const k = this.plazaCount = (this.plazaCount || 0) + 1, side = k % 2 ? 1 : -1, row = Math.floor((k - 1) / 2);
-      const a = (-50 + row * 26) * Math.PI / 180, d = 3.4 + (row % 2) * 0.9;
-      const x = side * Math.cos(a) * d, z = Math.sin(a) * d;
-      g.position.set(x, 0.19, z); g.rotation.y = Math.atan2(-g.position.x, 3 - g.position.z);
-      // da praça, vai para a esquina mais próxima e segue pelas ruas
-      const ni = LINES.findIndex(v => v > 0) - (x < 0 ? 1 : 0), nj = LINES.findIndex(v => v > 0) - (z < 0 ? 1 : 0);
-      w.node = [ni, nj]; w.target = new THREE.Vector3(LINES[ni] + w.lane, 0.19, LINES[nj] + w.lane);
+      // moradores de IA seguem um roteiro compartilhado: praça, ruas e volta, igual para todo mundo
+      w.ai = true; w.route = this.buildRoute(p.id);
+      const at = this.routeAt(w.route, Date.now()); g.position.copy(at.pos); g.rotation.y = at.ry;
     }
     else {
       const i = Math.floor(r() * LINES.length), j = Math.floor(r() * LINES.length);
@@ -122,6 +118,58 @@ export class City {
     w.label = labelSprite(mine ? `${p.display_name} (você)` : (p.display_name || '@' + p.username) + (w.ai ? ' · IA 💬' : p.is_agent ? ' · IA' : ''), mine); w.label.position.y = av.height + 0.45; g.add(w.label);
     g.traverse(o => { o.userData.walker = w; });
     this.scene.add(g); this.walkers.push(w); this.byId.set(w.id, w); return w;
+  }
+  buildRoute(id) {
+    // praça (descanso) → esquina → passeio pelas ruas → volta pelo mesmo caminho → praça
+    const rnd = mulberry32(hash32(id)), ids = [...(this.npcs ? this.npcs.keys() : [id])].sort(), k = Math.max(0, ids.indexOf(id));
+    const side = k % 2 ? -1 : 1, row = Math.floor(k / 2), ang = (-50 + row * 26) * Math.PI / 180, dd = 3.4 + (row % 2) * 0.9;
+    const home = new THREE.Vector3(side * Math.cos(ang) * dd, 0.19, Math.sin(ang) * dd);
+    const lane = (rnd() < 0.5 ? -1 : 1) * WALK_OFF, vel = 0.85 + rnd() * 0.35, pos0 = LINES.findIndex(v => v > 0);
+    const nodePos = (n) => new THREE.Vector3(LINES[n[0]] + lane, 0.19, LINES[n[1]] + lane);
+    let node = [pos0 - (home.x < 0 ? 1 : 0), pos0 - (home.z < 0 ? 1 : 0)], prev = null;
+    const path = [node];
+    for (let s2 = 0, n = 6 + Math.floor(rnd() * 7); s2 < n; s2++) {
+      const [i, j] = node, opts = [];
+      if (i > 0) opts.push([i - 1, j]); if (i < LINES.length - 1) opts.push([i + 1, j]); if (j > 0) opts.push([i, j - 1]); if (j < LINES.length - 1) opts.push([i, j + 1]);
+      const ok = prev && opts.length > 1 ? opts.filter(o => o[0] !== prev[0] || o[1] !== prev[1]) : opts;
+      prev = node; node = ok[Math.floor(rnd() * ok.length)]; path.push(node);
+    }
+    const pts = [home, ...path.map(nodePos)], back = pts.slice(0, -1).reverse(), all = [...pts, ...back];
+    // segmentos: descanso longo na praça, pequenas paradas nas esquinas
+    const segs = []; let t = 0;
+    const rest = 40 + rnd() * 50; segs.push({ t0: t, t1: t + rest, a: home, b: home }); t += rest;
+    for (let q = 1; q < all.length; q++) {
+      const a = all[q - 1], b = all[q], dur = a.distanceTo(b) / vel; segs.push({ t0: t, t1: t + dur, a, b }); t += dur;
+      if (rnd() < 0.3) { const wt = 2 + rnd() * 6; segs.push({ t0: t, t1: t + wt, a: b, b }); t += wt; }
+    }
+    return { segs, T: t, phase: rnd() * t, vel };
+  }
+  routeAt(route, ms) {
+    const tt = ((ms / 1000 + route.phase) % route.T + route.T) % route.T;
+    let lo = 0, hi = route.segs.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (route.segs[mid].t0 <= tt) lo = mid; else hi = mid - 1; }
+    const sg = route.segs[lo], f = sg.t1 > sg.t0 ? Math.min(1, (tt - sg.t0) / (sg.t1 - sg.t0)) : 1;
+    const pos = sg.a.clone().lerp(sg.b, f), moving = sg.a !== sg.b && sg.a.distanceToSquared(sg.b) > 0.01;
+    const ry = moving ? Math.atan2(sg.b.x - sg.a.x, sg.b.z - sg.a.z) : Math.atan2(-pos.x, 3 - pos.z);
+    return { pos, ry, moving };
+  }
+  // quem está conversando com qual morador ou levando ele no rolê, para todo mundo ver igual
+  shareNpcState() {
+    if (!this.ch || !this.live) return;
+    const chat = this.walkers.filter(w => w.ai && w.chatting && !w.follow).map(w => w.id);
+    const key = JSON.stringify([chat, this.role.following]); if (key === this.lastShared) return; this.lastShared = key;
+    this.ch.track({ at: Date.now(), npc: { chat, follow: this.role.following } }).catch?.(() => {});
+  }
+  readNpcClaims(st) {
+    const claims = new Map();
+    for (const key of Object.keys(st).sort()) {
+      if (key === this.player.id) continue;
+      for (const meta of st[key] || []) {
+        const n = meta.npc; if (!n) continue;
+        (n.follow || []).forEach((id, idx) => { if (!claims.has(id)) claims.set(id, { kind: 'follow', by: key, idx, n: n.follow.length }); });
+        (n.chat || []).forEach((id) => claims.set(id, { kind: 'chat', by: key }));
+      }
+    }
+    this.npcClaims = claims;
   }
   pickTarget(w, r = Math.random) {
     // anda pelas ruas, de cruzamento em cruzamento; às vezes entra na praça
@@ -228,9 +276,9 @@ export class City {
       const ch = this.ch = this.api.channel('cidade', { config: { broadcast: { self: false }, presence: { key: this.player.id } } });
       ch.on('broadcast', { event: 'pos' }, ({ payload }) => this.remote(payload));
       ch.on('broadcast', { event: 'obra' }, () => { this.reloadBuilds(); this.reloadScreen(); });
-      ch.on('presence', { event: 'sync' }, () => { const st = ch.presenceState(); this.online = new Map(Object.keys(st).map(k => [k, true])); this.updateOnline(); });
+      ch.on('presence', { event: 'sync' }, () => { const st = ch.presenceState(); this.online = new Map(Object.keys(st).map(k => [k, true])); this.readNpcClaims(st); this.updateOnline(); });
       ch.on('presence', { event: 'leave' }, ({ key }) => { const w = this.byId.get(key); if (w && !w.mine) { w.mode = 'npc'; w.speed = 0; this.pickTarget(w); } });
-      ch.subscribe((status) => { if (status === 'SUBSCRIBED') { ch.track({ at: Date.now() }); this.live = true; this.send(true); } });
+      ch.subscribe((status) => { if (status === 'SUBSCRIBED') { this.live = true; this.lastShared = null; this.shareNpcState(); if (this.lastShared == null) ch.track({ at: Date.now() }); this.send(true); } });
     } catch (e) { this.live = false; }
   }
   async remote(m) {
@@ -558,7 +606,7 @@ export class City {
       const want = Math.atan2(dir.x, dir.z); let d = want - pl.g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); pl.g.rotation.y += d * Math.min(1, dt * 12);
       pl.speed = run ? 1 : 0.75 * mag + 0.25;
     } else pl.speed = 0;
-    pl.av.update(dt, pl.speed); this.send(); this.savePos();
+    pl.av.update(dt, pl.speed); this.send(); this.savePos(); this.shareNpcState();
     if (this.arcade) { const near = pl.g.position.distanceTo(this.arcade.position) < 4.5; if (near !== this.nearArcade) { this.nearArcade = near; this.el.querySelector('.term-btn').hidden = !near; } }
     if (this.obras) { const inLot = this.obras.inside(pl.g.position, 1.5) && this.player.id !== 'visitante'; if (inLot !== this.inLot) { this.inLot = inLot; this.el.querySelector('.build-btn').hidden = !inLot; if (!inLot) this.el.querySelector('.build-panel').hidden = true; else if (!this.lotHello) { this.lotHello = true; this.toast('Você chegou ao Terreno coletivo. Construa com o botão 🧱 ou chame os moradores para ajudar.'); } } }
 
@@ -581,38 +629,45 @@ export class City {
         if (vis) w.av.update(dt, w.speed);
         continue;
       }
-      if (w.follow && w.mode === 'npc') {
-        // no rolê: anda junto, um pouco atrás de você
-        const idx = this.role.following.indexOf(w.id), n = this.role.following.length;
-        const a = pl.g.rotation.y + Math.PI + (idx - (n - 1) / 2) * 0.7, dist = 1.5 + (idx % 2) * 0.5;
-        const tgt = new THREE.Vector3(pl.g.position.x + Math.sin(a) * dist, 0.19, pl.g.position.z + Math.cos(a) * dist);
+      const claim = w.ai && !w.follow && !w.chatting && this.npcClaims ? this.npcClaims.get(w.id) : null;
+      const leaderW = claim ? this.byId.get(claim.by) : null;
+      if ((w.follow || (claim && claim.kind === 'follow' && leaderW)) && w.mode === 'npc') {
+        // no rolê: anda junto, um pouco atrás de quem está levando (você ou outra pessoa online)
+        const lw = w.follow ? pl : leaderW, idx = w.follow ? this.role.following.indexOf(w.id) : claim.idx, n = w.follow ? this.role.following.length : claim.n;
+        const a = lw.g.rotation.y + Math.PI + (idx - (n - 1) / 2) * 0.7, dist = 1.5 + (idx % 2) * 0.5;
+        const tgt = new THREE.Vector3(lw.g.position.x + Math.sin(a) * dist, 0.19, lw.g.position.z + Math.cos(a) * dist);
         const to = tgt.sub(g.position); to.y = 0; const d = to.length();
-        if (d > 35) { g.position.set(pl.g.position.x + Math.sin(a) * 6, 0.19, pl.g.position.z + Math.cos(a) * 6); w.speed = 0; }
+        if (d > 35) { g.position.set(lw.g.position.x + Math.sin(a) * 6, 0.19, lw.g.position.z + Math.cos(a) * 6); w.speed = 0; }
         else if (d > 0.45 && (!w.chatting || d > 3)) {
           const sp = Math.min(6.4, Math.max(1.2, d * 1.6)), step = Math.min(d, sp * dt), before = g.position.clone(); to.multiplyScalar(1 / d); g.position.addScaledVector(to, step); this.collide(g.position, 0.3);
           // travou num prédio ou no monumento: contorna pelo lado; se continuar preso, aparece perto de você
           if (g.position.distanceTo(before) < step * 0.35) { g.position.copy(before).addScaledVector(new THREE.Vector3(to.z, 0, -to.x).multiplyScalar(w.side || (w.side = Math.random() < 0.5 ? 1 : -1)), step); this.collide(g.position, 0.3); w.stuck = (w.stuck || 0) + dt; } else w.stuck = 0;
-          if (w.stuck > 2.5) { g.position.set(pl.g.position.x + Math.sin(a) * dist, 0.19, pl.g.position.z + Math.cos(a) * dist); w.stuck = 0; w.side = -w.side; }
+          if (w.stuck > 2.5) { g.position.set(lw.g.position.x + Math.sin(a) * dist, 0.19, lw.g.position.z + Math.cos(a) * dist); w.stuck = 0; w.side = -w.side; }
           const want = Math.atan2(to.x, to.z); let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 8);
           w.speed = sp > 4 ? 1 : Math.min(0.85, 0.3 + sp / 4);
-        } else { w.speed = 0; if (pl.speed === 0 || w.chatting) this.face(g, pl.g.position, dt); }
+        } else { w.speed = 0; if (lw.speed === 0 || w.chatting) this.face(g, lw.g.position, dt); }
         if (vis) w.av.update(dt, w.speed);
         continue;
       }
       if (w.ai && w.mode === 'npc') {
-        // conversando: fica parado e vira para quem está falando
+        // conversando (com você ou com outra pessoa online): fica parado e vira para quem fala
         const dp = pl.g.position.distanceTo(g.position), withMe = w.chatting || cardW === w || (dp < 2.6 && pl.speed === 0 && w.metMe);
         if (dp < 2.6) w.metMe = true; else if (dp > 4) w.metMe = false;
-        if (withMe) { w.wait = Math.max(w.wait, 1.5); this.face(g, pl.g.position, dt); }
-        else if (w.talkWith) { if ((w.talkT -= dt) <= 0 || w.talkWith.talkWith !== w) { w.talkWith = null; w.wait = 0; } else { w.wait = Math.max(w.wait, 0.5); this.face(g, w.talkWith.g.position, dt); } }
-        else if (w.wait <= 0 && !(w.talkCool > 0)) {
-          // cruzou com outro morador de IA: param para conversar um pouco
-          for (const o of this.walkers) if (o !== w && o.ai && !o.follow && o.mode === 'npc' && !o.talkWith && !o.chatting && o.g.position.distanceTo(g.position) < 1.8 && !(o.talkCool > 0)) {
-            if (Math.random() < 0.5) { const t = 8 + Math.random() * 10; w.talkWith = o; o.talkWith = w; w.talkT = o.talkT = t; w.wait = o.wait = t; }
-            w.talkCool = o.talkCool = 40; break;
-          }
+        const talkOther = claim && claim.kind === 'chat' && leaderW;
+        if (withMe || talkOther) { w.speed = 0; this.face(g, withMe ? pl.g.position : leaderW.g.position, dt); if (vis) w.av.update(dt, 0); continue; }
+        // senão, segue o roteiro compartilhado; se ficou para trás (parou para conversar), alcança andando
+        const at = this.routeAt(w.route, Date.now()), to = at.pos.clone().sub(g.position); to.y = 0; const d = to.length();
+        if (d > 40 && !vis) { g.position.copy(at.pos); g.rotation.y = at.ry; w.speed = at.moving ? 0.6 : 0; }
+        else if (d > 0.35) {
+          const sp = Math.min(5, Math.max(w.route.vel, d * 0.8)); to.multiplyScalar(1 / d); g.position.addScaledVector(to, Math.min(d, sp * dt));
+          const want = Math.atan2(to.x, to.z); let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 6);
+          w.speed = sp > 3.5 ? 1 : Math.min(1, sp / 1.8);
+        } else {
+          g.position.copy(at.pos); let dr = at.ry - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 6);
+          w.speed = at.moving ? Math.min(1, w.route.vel / 1.8) : 0;
         }
-        if (w.talkCool > 0) w.talkCool -= dt;
+        if (vis) w.av.update(dt, w.speed);
+        continue;
       }
       if (w.mode === 'remote') {
         const d = g.position.distanceTo(w.target); g.position.lerp(w.target, Math.min(1, dt * 8));
