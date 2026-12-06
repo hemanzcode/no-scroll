@@ -12,6 +12,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildCity, P, HALF, LINES, WALK_OFF, LOT } from './cityWorld.js';
 import { CityBuilds, PRESETS, MATERIAL_NAMES } from './cityBuilds.js';
 import { CityArcade } from './cityArcade.js';
+import { CityInteriors } from './cityInteriors.js';
 import { runPython } from './pyRunner.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -59,6 +60,7 @@ export class City {
       <button class="btn pri build-btn" data-act="build" hidden>🧱 Construir</button>
       <aside class="build-panel" hidden></aside>
       <button class="btn term-btn" data-act="term" hidden>🕹️ Terminal</button>
+      <button class="btn door-btn" data-act="door" hidden></button>
       <aside class="term-panel" hidden></aside>
       <div class="role-chip" hidden><span></span><button class="btn" data-act="talk-role">Conversar</button><button class="btn" data-act="end-role">Encerrar</button></div>
       <aside class="pcard" hidden></aside>`;
@@ -70,7 +72,8 @@ export class City {
     if (!this.mobile) { r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; }
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1400);
-    this.world = buildCity(this.scene, r, { mobile: this.mobile }); this.buildings = this.world.colliders;
+    this.world = buildCity(this.scene, r, { mobile: this.mobile }); this.buildings = this.world.colliders; this.outside = this.buildings; this.where = 'out';
+    this.interiors = new CityInteriors(this.scene, this.world.buildings);
     this.obras = new CityBuilds(this.scene, this.mobile); this.arcade = new CityArcade(this.scene, this.buildings); this.reloadBuilds(); this.reloadScreen(); this.buildPoll = setInterval(() => this.reloadBuilds(), 90000); this.screenPoll = setInterval(() => this.reloadScreen(), 30000);
     if (!this.mobile) {
       this.composer = new EffectComposer(r); this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -214,6 +217,7 @@ export class City {
       if (/INPUT|TEXTAREA/.test(e.target.tagName)) return;
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) { e.type === 'keydown' ? this.keys.add(k) : this.keys.delete(k); if (k.startsWith('arrow')) e.preventDefault(); }
+      if (e.type === 'keydown' && k === 'e' && this.door) this.doorAction();
       if (e.type === 'keydown' && k === 'escape') { const card = this.el.querySelector('.pcard'); if (!card.hidden) card.hidden = true; else this.close(); }
     };
     addEventListener('keydown', this.onKey); addEventListener('keyup', this.onKey);
@@ -281,6 +285,7 @@ export class City {
     else if (a === 'close-card') this.el.querySelector('.pcard').hidden = true;
     else if (a === 'build') this.openBuildPanel();
     else if (a === 'term') this.openTerminal();
+    else if (a === 'door') this.doorAction();
     else if (a === 'term-close') this.el.querySelector('.term-panel').hidden = true;
     else if (a === 'term-run') this.runMine(t);
     else if (a === 'term-tab') { this.termTab = t.dataset.tab; this.openTerminal(); }
@@ -314,7 +319,7 @@ export class City {
       try { const p = await this.api.publicProfile(m.id); if (p) w = this.spawn(p, false, Math.random); } catch (e) {}
       this.fetching.delete(m.id); if (!w) return;
     }
-    w.mode = 'remote'; w.seen = performance.now(); w.target = new THREE.Vector3(m.x, 0.19, m.z); w.ry = m.ry; w.remoteMoving = m.m;
+    w.mode = 'remote'; w.seen = performance.now(); w.target = new THREE.Vector3(m.x, m.y > 0.19 ? m.y : 0.19, m.z); w.ry = m.ry; w.remoteMoving = m.m;
     if (w.g.position.distanceTo(w.target) > 12) w.g.position.copy(w.target);
   }
   send(force) {
@@ -322,7 +327,7 @@ export class City {
     const now = performance.now(), g = this.player.g, moving = this.player.speed > 0.05;
     if (!force && now - (this.sent || 0) < (moving ? 120 : 2000)) return;
     this.sent = now;
-    this.ch.send({ type: 'broadcast', event: 'pos', payload: { id: this.player.id, x: +g.position.x.toFixed(2), z: +g.position.z.toFixed(2), ry: +g.rotation.y.toFixed(2), m: moving } }).catch?.(() => {});
+    this.ch.send({ type: 'broadcast', event: 'pos', payload: { id: this.player.id, x: +g.position.x.toFixed(2), y: +g.position.y.toFixed(2), z: +g.position.z.toFixed(2), ry: +g.rotation.y.toFixed(2), m: moving } }).catch?.(() => {});
   }
 
   // ---------- rolê: moradores que te acompanham e conversam em roda ----------
@@ -408,7 +413,8 @@ export class City {
     const now = performance.now(), g = pl.g, last = this.lastPos;
     const moved = !last || Math.hypot(g.position.x - last.x, g.position.z - last.z) > 0.3 || Math.abs(g.rotation.y - last.ry) > 0.2;
     if (!force && (!moved || now - (this.posSavedAt || 0) < 2000)) return;
-    const p = { x: +g.position.x.toFixed(2), z: +g.position.z.toFixed(2), ry: +g.rotation.y.toFixed(2), t: Math.floor(Date.now() / 1000) };
+    const ob = this.where !== 'out' && this.inB ? this.inB.out : null; // dentro de um prédio: guarda a calçada em frente à porta
+    const p = ob ? { x: +ob.x.toFixed(2), z: +ob.z.toFixed(2), ry: +ob.ry.toFixed(2), t: Math.floor(Date.now() / 1000) } : { x: +g.position.x.toFixed(2), z: +g.position.z.toFixed(2), ry: +g.rotation.y.toFixed(2), t: Math.floor(Date.now() / 1000) };
     this.lastPos = p; this.posSavedAt = now;
     try { localStorage.setItem('noscroll.citypos.' + pl.id, JSON.stringify(p)); } catch (e) {}
     if (this.api.saveCityPos && (force || now - (this.posSentAt || 0) > 20000)) { this.posSentAt = now; this.api.saveCityPos(p.x, p.z, p.ry).catch(() => {}); }
@@ -609,9 +615,48 @@ export class City {
     el.textContent = `${this.walkers.length} moradores${n > 1 ? ` · ${n} online agora` : ''}`;
   }
 
+  // ---------- portas, interiores e cobertura ----------
+  checkDoor(p) {
+    const now = performance.now(); if (now - (this.doorAt || 0) < 200) return; this.doorAt = now;
+    let d = null; const it = this.interiors;
+    if (this.where === 'in' && it.cur) {
+      const c = it.cur;
+      if (Math.hypot(p.x - c.exit.x, p.z - c.exit.z) < 1.8) d = { act: 'sair', label: '🚪 Sair para a rua' };
+      else if (c.elev && Math.hypot(p.x - c.elev.x, p.z - c.elev.z) < 1.8) d = { act: 'subir', label: '🛗 Subir para a cobertura' };
+    } else if (this.where === 'roof' && it.roofCur) {
+      if (Math.hypot(p.x - it.roofCur.down.x, p.z - it.roofCur.down.z) < 2) d = { act: 'descer', label: '🛗 Descer para o térreo' };
+    } else if (this.where === 'out') {
+      const b = it.nearDoor(p); if (b) d = { act: 'entrar', b, label: `🚪 Entrar · ${b.label}` };
+    }
+    const key = d ? d.act + (d.b ? d.b.idx : '') : '';
+    if (key === this.doorKey) return; this.doorKey = key; this.door = d;
+    const btn = this.el.querySelector('.door-btn'); btn.hidden = !d; if (d) btn.textContent = d.label + (this.mobile ? '' : '  (E)');
+  }
+  doorAction() {
+    const d = this.door, pl = this.player; if (!d || !pl) return;
+    const it = this.interiors, g = pl.g;
+    const put = (pos, ry) => { g.position.copy(pos); g.rotation.y = ry; this.cam.yaw = ry + Math.PI; this.camInit = false; this.send(true); };
+    if (d.act === 'entrar' || d.act === 'descer') {
+      const b = d.b || this.inB; it.leaveRoof(); const c = it.enter(b);
+      this.where = 'in'; this.inB = b; this.buildings = c.colliders;
+      if (this.camOut == null) this.camOut = this.cam.dist; this.cam.dist = Math.min(this.cam.dist, 7); this.cam.pitch = Math.max(this.cam.pitch, 0.7);
+      if (d.act === 'descer' && c.elev) put(new THREE.Vector3(c.elev.x, 0.19, c.elev.z + 0.3), Math.PI); else put(c.spawn, Math.PI);
+      if (d.act === 'entrar') this.toast(`Você entrou: ${c.title}`);
+    } else if (d.act === 'sair') {
+      const b = this.inB; it.exit(); it.leaveRoof(); this.where = 'out'; this.buildings = this.outside;
+      if (this.camOut != null) { this.cam.dist = this.camOut; this.camOut = null; }
+      put(new THREE.Vector3(b.out.x, 0.19, b.out.z), b.out.ry); this.inB = null;
+    } else if (d.act === 'subir') {
+      const b = this.inB; it.exit(); const r = it.roof(b); this.where = 'roof'; this.buildings = r.colliders;
+      if (this.camOut != null) { this.cam.dist = this.camOut; this.camOut = null; }
+      put(r.spawn, -Math.PI / 2); this.toast(b.name ? `Cobertura do ${b.label}` : 'Cobertura');
+    }
+    this.doorKey = null; this.doorAt = 0; this.savePos(true);
+  }
+
   face(g, p, dt) { const want = Math.atan2(p.x - g.position.x, p.z - g.position.z); let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 4); }
   collide(pos, rad = 0.45) {
-    pos.x = Math.max(-HALF - 15, Math.min(HALF + 15, pos.x)); pos.z = Math.max(-HALF - 15, Math.min(HALF + 15, pos.z));
+    if (this.where === 'out') { pos.x = Math.max(-HALF - 15, Math.min(HALF + 15, pos.x)); pos.z = Math.max(-HALF - 15, Math.min(HALF + 15, pos.z)); }
     for (const b of this.obras ? this.buildings.concat(this.obras.colliders) : this.buildings) {
       if (pos.x < b.x0 - rad || pos.x > b.x1 + rad || pos.z < b.z0 - rad || pos.z > b.z1 + rad) continue;
       const dl = pos.x - (b.x0 - rad), dr = (b.x1 + rad) - pos.x, dt = pos.z - (b.z0 - rad), db = (b.z1 + rad) - pos.z, m = Math.min(dl, dr, dt, db);
@@ -633,6 +678,7 @@ export class City {
     } else pl.speed = 0;
     pl.av.update(dt, pl.speed); this.send(); this.savePos(); this.shareNpcState();
     if (this.arcade) { const near = pl.g.position.distanceTo(this.arcade.position) < 4.5; if (near !== this.nearArcade) { this.nearArcade = near; this.el.querySelector('.term-btn').hidden = !near; } }
+    this.checkDoor(pl.g.position);
     if (this.obras) { const inLot = this.obras.inside(pl.g.position, 1.5) && this.player.id !== 'visitante'; if (inLot !== this.inLot) { this.inLot = inLot; this.el.querySelector('.build-btn').hidden = !inLot; if (!inLot) this.el.querySelector('.build-panel').hidden = true; else if (!this.lotHello) { this.lotHello = true; this.toast('Você chegou ao Terreno coletivo. Construa com o botão 🧱 ou chame os moradores para ajudar.'); } } }
 
     // os outros: andam sozinhos ou seguem quem está online
@@ -715,7 +761,7 @@ export class City {
   }
   resize() { const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); if (this.composer) { this.composer.setSize(w, h); this.composer.setPixelRatio(this.renderer.getPixelRatio()); } }
   close() {
-    this.savePos(true); clearTimeout(this.npcRetry); cancelAnimationFrame(this.raf); clearInterval(this.buildPoll); clearInterval(this.screenPoll); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKey); removeEventListener('blur', this.onBlur);
+    this.savePos(true); this.interiors?.exit(); this.interiors?.leaveRoof(); clearTimeout(this.npcRetry); cancelAnimationFrame(this.raf); clearInterval(this.buildPoll); clearInterval(this.screenPoll); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKey); removeEventListener('blur', this.onBlur);
     try { this.ch && this.ch.unsubscribe(); } catch (e) {}
     this.ro.disconnect(); this.renderer.dispose(); this.el.remove(); this.el = null; this.onClose && this.onClose();
   }
