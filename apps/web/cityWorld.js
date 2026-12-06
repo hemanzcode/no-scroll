@@ -404,15 +404,22 @@ export function buildCity(scene, renderer, { mobile }) {
   const wheelG = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 14); wheelG.rotateZ(Math.PI / 2);
   const wheelM = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 }), glassM = new THREE.MeshStandardMaterial({ color: 0x0c1220, roughness: 0.05, metalness: 0.9 });
   const headM = new THREE.MeshBasicMaterial({ color: 0xfff3d6 }), tailM = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+  const bodyGeo = new THREE.BoxGeometry(1.8, 0.62, 4.2), cabGeo = new THREE.BoxGeometry(1.6, 0.55, 2.2), headGeo = new THREE.BoxGeometry(0.35, 0.14, 0.05), tailGeo = new THREE.BoxGeometry(0.35, 0.12, 0.05);
+  const bodyMats = new Map();
+  // carro (de frente para +z): usado no trânsito, nos estacionados e no que você dirige
+  const makeCar = (col) => {
+    if (!bodyMats.has(col)) bodyMats.set(col, new THREE.MeshStandardMaterial({ color: col, roughness: 0.25, metalness: 0.6 }));
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(bodyGeo, bodyMats.get(col)); body.position.y = 0.62;
+    const cab = new THREE.Mesh(cabGeo, glassM); cab.position.set(0, 1.18, -0.2);
+    g.add(body, cab); g.userData.wheels = [];
+    for (const [x, z] of [[-0.85, 1.35], [0.85, 1.35], [-0.85, -1.35], [0.85, -1.35]]) { const w = new THREE.Mesh(wheelG, wheelM); w.position.set(x, 0.34, z); g.add(w); g.userData.wheels.push(w); }
+    for (const x of [-0.6, 0.6]) { const h = new THREE.Mesh(headGeo, headM); h.position.set(x, 0.72, 2.11); const t = new THREE.Mesh(tailGeo, tailM); t.position.set(x, 0.75, -2.11); g.add(h, t); }
+    body.castShadow = true; return g;
+  };
   const cars = [], nCars = mobile ? 16 : 30;
   for (let i = 0; i < nCars; i++) {
-    const g = new THREE.Group(), col = carColors[i % carColors.length];
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.62, 4.2), new THREE.MeshStandardMaterial({ color: col, roughness: 0.25, metalness: 0.6 })); body.position.y = 0.62;
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.55, 2.2), glassM); cab.position.set(0, 1.18, -0.2);
-    g.add(body, cab);
-    for (const [x, z] of [[-0.85, 1.35], [0.85, 1.35], [-0.85, -1.35], [0.85, -1.35]]) { const w = new THREE.Mesh(wheelG, wheelM); w.position.set(x, 0.34, z); g.add(w); }
-    for (const x of [-0.6, 0.6]) { const h = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.05), headM); h.position.set(x, 0.72, 2.11); const t = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 0.05), tailM); t.position.set(x, 0.75, -2.11); g.add(h, t); }
-    body.castShadow = true;
+    const g = makeCar(carColors[i % carColors.length]);
     const horiz = r() < 0.5, line = LINES[Math.floor(r() * LINES.length)], dir = r() < 0.5 ? 1 : -1, lane = dir * 2.6;
     const car = { g, horiz, line, dir, lane, s: (r() * 2 - 1) * HALF, speed: 6 + r() * 5, cur: 0 };
     cars.push(car); scene.add(g);
@@ -424,7 +431,7 @@ export function buildCity(scene, renderer, { mobile }) {
   cars.forEach(placeCar);
 
   return {
-    colliders, lampSpots, moon, power, buildings, helipad,
+    colliders, lampSpots, moon, power, buildings, helipad, makeCar, carColors,
     update(dt, focus, avoid) {
       for (const car of cars) {
         // freia se alguém está logo à frente na faixa

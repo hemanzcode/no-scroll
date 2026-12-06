@@ -13,6 +13,7 @@ import { buildCity, P, HALF, LINES, WALK_OFF, LOT } from './cityWorld.js';
 import { CityBuilds, PRESETS, MATERIAL_NAMES } from './cityBuilds.js';
 import { CityArcade } from './cityArcade.js';
 import { CityInteriors } from './cityInteriors.js';
+import { CityCars, driveStep } from './cityCars.js';
 import { runPython } from './pyRunner.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -74,6 +75,7 @@ export class City {
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 1400);
     this.world = buildCity(this.scene, r, { mobile: this.mobile }); this.buildings = this.world.colliders; this.outside = this.buildings; this.where = 'out';
     this.interiors = new CityInteriors(this.scene, this.world.buildings);
+    this.cars = new CityCars(this.scene, this.world, this.buildings, this.mobile);
     this.obras = new CityBuilds(this.scene, this.mobile); this.arcade = new CityArcade(this.scene, this.buildings); this.reloadBuilds(); this.reloadScreen(); this.buildPoll = setInterval(() => this.reloadBuilds(), 90000); this.screenPoll = setInterval(() => this.reloadScreen(), 30000);
     if (!this.mobile) {
       this.composer = new EffectComposer(r); this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -319,6 +321,8 @@ export class City {
       try { const p = await this.api.publicProfile(m.id); if (p) w = this.spawn(p, false, Math.random); } catch (e) {}
       this.fetching.delete(m.id); if (!w) return;
     }
+    if (m.v != null && !w.car) { w.car = this.world.makeCar(this.world.carColors[m.v] ?? 0xffffff); w.car.position.y = -0.19; w.g.add(w.car); for (const ch of w.g.children) if (ch !== w.label && ch !== w.car) ch.visible = false; w.label.position.y = 2.4; }
+    else if (m.v == null && w.car) { w.g.remove(w.car); w.car = null; for (const ch of w.g.children) ch.visible = true; w.label.position.y = w.av.height + 0.45; }
     w.mode = 'remote'; w.seen = performance.now(); w.target = new THREE.Vector3(m.x, m.y > 0.19 ? m.y : 0.19, m.z); w.ry = m.ry; w.remoteMoving = m.m;
     if (w.g.position.distanceTo(w.target) > 12) w.g.position.copy(w.target);
   }
@@ -327,7 +331,7 @@ export class City {
     const now = performance.now(), g = this.player.g, moving = this.player.speed > 0.05;
     if (!force && now - (this.sent || 0) < (moving ? 120 : 2000)) return;
     this.sent = now;
-    this.ch.send({ type: 'broadcast', event: 'pos', payload: { id: this.player.id, x: +g.position.x.toFixed(2), y: +g.position.y.toFixed(2), z: +g.position.z.toFixed(2), ry: +g.rotation.y.toFixed(2), m: moving } }).catch?.(() => {});
+    this.ch.send({ type: 'broadcast', event: 'pos', payload: { id: this.player.id, x: +g.position.x.toFixed(2), y: +g.position.y.toFixed(2), z: +g.position.z.toFixed(2), ry: +g.rotation.y.toFixed(2), m: moving || !!(this.driving && Math.abs(this.driving.v) > 0.3), v: this.driving ? this.driving.ci : undefined } }).catch?.(() => {});
   }
 
   // ---------- rolê: moradores que te acompanham e conversam em roda ----------
@@ -615,6 +619,42 @@ export class City {
     el.textContent = `${this.walkers.length} moradores${n > 1 ? ` · ${n} online agora` : ''}`;
   }
 
+  // ---------- carros ----------
+  startDrive(car) {
+    const pl = this.player; this.cars.unpark(car);
+    this.driving = car; car.heading = car.g.rotation.y; car.v = 0;
+    for (const ch of pl.g.children) if (ch !== pl.label) ch.visible = false;
+    pl.label.position.y = 2.4;
+    pl.g.position.set(car.g.position.x, 0.19, car.g.position.z); pl.g.rotation.y = car.heading;
+    this.camWalk = { dist: this.cam.dist, pitch: this.cam.pitch }; this.cam.dist = 11; this.cam.pitch = 0.32;
+    this.toast(this.mobile ? 'Joystick para frente acelera, para trás freia e dá ré, para os lados vira.' : 'W acelera, S freia e dá ré, A e D viram. E para sair.');
+    this.send(true);
+  }
+  stopDrive() {
+    const car = this.driving, pl = this.player; if (!car) return;
+    car.v = 0; this.cars.park(car); this.driving = null;
+    for (const ch of pl.g.children) ch.visible = true;
+    pl.label.position.y = pl.av.height + 0.45;
+    // sai pela porta do motorista (lado esquerdo do carro)
+    const h = car.heading, side = new THREE.Vector3(Math.cos(h), 0, -Math.sin(h));
+    pl.g.position.set(car.g.position.x + side.x * 1.8, 0.19, car.g.position.z + side.z * 1.8); this.collide(pl.g.position);
+    if (this.camWalk) { this.cam.dist = this.camWalk.dist; this.cam.pitch = this.camWalk.pitch; this.camWalk = null; }
+    this.send(true); this.savePos(true);
+  }
+  driveFrame(dt) {
+    const k = this.keys, car = this.driving, pl = this.player;
+    const throttle = Math.max(-1, Math.min(1, (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0) - this.joy.y));
+    const steer = Math.max(-1, Math.min(1, (k.has('a') || k.has('arrowleft') ? 1 : 0) - (k.has('d') || k.has('arrowright') ? 1 : 0) - this.joy.x));
+    const mv = driveStep(car, { throttle, steer }, dt), pos = car.g.position, want = pos.clone().add(mv);
+    const hit = want.clone(); this.collide(hit, 1.4);
+    if (hit.distanceTo(want) > 0.02) car.v *= -0.25; // bateu
+    pos.set(hit.x, 0, hit.z); car.g.rotation.y = car.heading;
+    for (const w of car.g.userData.wheels || []) w.rotation.x += car.v * dt / 0.34;
+    pl.g.position.set(pos.x, 0.19, pos.z); pl.g.rotation.y = car.heading; pl.speed = 0;
+    // câmera vai para trás do carro
+    let dy = car.heading + Math.PI - this.cam.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this.cam.yaw += dy * Math.min(1, dt * (Math.abs(car.v) > 1 ? 2.5 : 0.6));
+  }
+
   // ---------- portas, interiores e cobertura ----------
   checkDoor(p) {
     const now = performance.now(); if (now - (this.doorAt || 0) < 200) return; this.doorAt = now;
@@ -625,10 +665,14 @@ export class City {
       else if (c.elev && Math.hypot(p.x - c.elev.x, p.z - c.elev.z) < 1.8) d = { act: 'subir', label: '🛗 Subir para a cobertura' };
     } else if (this.where === 'roof' && it.roofCur) {
       if (Math.hypot(p.x - it.roofCur.down.x, p.z - it.roofCur.down.z) < 2) d = { act: 'descer', label: '🛗 Descer para o térreo' };
+    } else if (this.driving) {
+      d = { act: 'sair-carro', label: '🚗 Sair do carro' };
     } else if (this.where === 'out') {
-      const b = it.nearDoor(p); if (b) d = { act: 'entrar', b, label: `🚪 Entrar · ${b.label}` };
+      const b = it.nearDoor(p), car = this.cars.near(p);
+      if (car && (!b || Math.hypot(p.x - car.g.position.x, p.z - car.g.position.z) < Math.hypot(p.x - b.out.x, p.z - b.out.z))) d = { act: 'carro', car, label: '🚗 Entrar no carro' };
+      else if (b) d = { act: 'entrar', b, label: `🚪 Entrar · ${b.label}` };
     }
-    const key = d ? d.act + (d.b ? d.b.idx : '') : '';
+    const key = d ? d.act + (d.b ? d.b.idx : '') + (d.car ? d.car.id : '') : '';
     if (key === this.doorKey) return; this.doorKey = key; this.door = d;
     const btn = this.el.querySelector('.door-btn'); btn.hidden = !d; if (d) btn.textContent = d.label + (this.mobile ? '' : '  (E)');
   }
@@ -636,6 +680,8 @@ export class City {
     const d = this.door, pl = this.player; if (!d || !pl) return;
     const it = this.interiors, g = pl.g;
     const put = (pos, ry) => { g.position.copy(pos); g.rotation.y = ry; this.cam.yaw = ry + Math.PI; this.camInit = false; this.send(true); };
+    if (d.act === 'carro') { this.startDrive(d.car); this.doorKey = null; this.doorAt = 0; return; }
+    if (d.act === 'sair-carro') { this.stopDrive(); this.doorKey = null; this.doorAt = 0; return; }
     if (d.act === 'entrar' || d.act === 'descer') {
       const b = d.b || this.inB; it.leaveRoof(); const c = it.enter(b);
       this.where = 'in'; this.inB = b; this.buildings = c.colliders;
@@ -668,8 +714,9 @@ export class City {
     // controle do seu avatar, relativo à câmera
     let ix = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0) + this.joy.x;
     let iz = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0) + this.joy.y;
-    const mag = Math.min(1, Math.hypot(ix, iz));
-    if (mag > 0.08) {
+    const mag = this.driving ? 0 : Math.min(1, Math.hypot(ix, iz));
+    if (this.driving) this.driveFrame(dt);
+    else if (mag > 0.08) {
       const run = k.has('shift') || Math.hypot(this.joy.x, this.joy.y) > 0.92, sp = (run ? 6.2 : 3.2) * mag;
       const a = Math.atan2(ix, iz) + this.cam.yaw, dir = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
       pl.g.position.addScaledVector(dir, sp * dt); this.collide(pl.g.position);
