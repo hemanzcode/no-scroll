@@ -14,6 +14,7 @@ import { CityBuilds, PRESETS, MATERIAL_NAMES } from './cityBuilds.js';
 import { CityArcade } from './cityArcade.js';
 import { CityInteriors } from './cityInteriors.js';
 import { CityCars, driveStep } from './cityCars.js';
+import { Metro, makeHeli, spinHeli, surfaceAt } from './cityTransit.js';
 import { runPython } from './pyRunner.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -62,6 +63,7 @@ export class City {
       <aside class="build-panel" hidden></aside>
       <button class="btn term-btn" data-act="term" hidden>🕹️ Terminal</button>
       <button class="btn door-btn" data-act="door" hidden></button>
+      <div class="heli-ctl" hidden><button class="btn" data-heli="up">▲ Subir</button><button class="btn" data-heli="down">▼ Descer</button></div>
       <aside class="term-panel" hidden></aside>
       <div class="role-chip" hidden><span></span><button class="btn" data-act="talk-role">Conversar</button><button class="btn" data-act="end-role">Encerrar</button></div>
       <aside class="pcard" hidden></aside>`;
@@ -76,6 +78,9 @@ export class City {
     this.world = buildCity(this.scene, r, { mobile: this.mobile }); this.buildings = this.world.colliders; this.outside = this.buildings; this.where = 'out';
     this.interiors = new CityInteriors(this.scene, this.world.buildings);
     this.cars = new CityCars(this.scene, this.world, this.buildings, this.mobile);
+    this.metro = new Metro(this.scene, this.buildings);
+    const hp = this.world.helipad;
+    if (hp) { const g = makeHeli(); g.position.set(hp.x, hp.y, hp.z); g.rotation.y = Math.PI / 2; this.scene.add(g); this.heli = { g, heading: Math.PI / 2, vel: new THREE.Vector3(), vy: 0, b: this.world.buildings.find((b) => b.name === hp.hotel) || null }; }
     this.obras = new CityBuilds(this.scene, this.mobile); this.arcade = new CityArcade(this.scene, this.buildings); this.reloadBuilds(); this.reloadScreen(); this.buildPoll = setInterval(() => this.reloadBuilds(), 90000); this.screenPoll = setInterval(() => this.reloadScreen(), 30000);
     if (!this.mobile) {
       this.composer = new EffectComposer(r); this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -218,11 +223,12 @@ export class City {
     this.onKey = (e) => {
       if (/INPUT|TEXTAREA/.test(e.target.tagName)) return;
       const k = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) { e.type === 'keydown' ? this.keys.add(k) : this.keys.delete(k); if (k.startsWith('arrow')) e.preventDefault(); }
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', ' ', 'c', 'q'].includes(k)) { if (k === ' ' && this.flying) e.preventDefault(); e.type === 'keydown' ? this.keys.add(k) : this.keys.delete(k); if (k.startsWith('arrow')) e.preventDefault(); }
       if (e.type === 'keydown' && k === 'e' && this.door) this.doorAction();
       if (e.type === 'keydown' && k === 'escape') { const card = this.el.querySelector('.pcard'); if (!card.hidden) card.hidden = true; else this.close(); }
     };
     addEventListener('keydown', this.onKey); addEventListener('keyup', this.onKey);
+    for (const b of this.el.querySelectorAll('[data-heli]')) { const set = (on) => (e) => { e.preventDefault(); e.stopPropagation(); if (b.dataset.heli === 'up') this.heliUp = on; else this.heliDown = on; }; b.addEventListener('pointerdown', set(true)); b.addEventListener('pointerup', set(false)); b.addEventListener('pointerleave', set(false)); b.addEventListener('pointercancel', set(false)); }
     this.onBlur = () => this.keys.clear(); addEventListener('blur', this.onBlur);
     c.style.touchAction = 'none';
     let drag = null;
@@ -321,9 +327,9 @@ export class City {
       try { const p = await this.api.publicProfile(m.id); if (p) w = this.spawn(p, false, Math.random); } catch (e) {}
       this.fetching.delete(m.id); if (!w) return;
     }
-    if (m.v != null && !w.car) { w.car = this.world.makeCar(this.world.carColors[m.v] ?? 0xffffff); w.car.position.y = -0.19; w.g.add(w.car); for (const ch of w.g.children) if (ch !== w.label && ch !== w.car) ch.visible = false; w.label.position.y = 2.4; }
-    else if (m.v == null && w.car) { w.g.remove(w.car); w.car = null; for (const ch of w.g.children) ch.visible = true; w.label.position.y = w.av.height + 0.45; }
-    w.mode = 'remote'; w.seen = performance.now(); w.target = new THREE.Vector3(m.x, m.y > 0.19 ? m.y : 0.19, m.z); w.ry = m.ry; w.remoteMoving = m.m;
+    if (w.car && w.carKind !== m.v) { w.g.remove(w.car); w.car = null; for (const ch of w.g.children) ch.visible = true; w.label.position.y = w.av.height + 0.45; }
+    if (m.v != null && !w.car) { w.car = m.v === 'h' ? makeHeli() : this.world.makeCar(this.world.carColors[m.v] ?? 0xffffff); if (m.v === 'h') w.car.userData.spin = 1; w.carKind = m.v; w.car.position.y = m.v === 'h' ? 0 : -0.19; w.g.add(w.car); for (const ch of w.g.children) if (ch !== w.label && ch !== w.car) ch.visible = false; w.label.position.y = m.v === 'h' ? 3.6 : 2.4; }
+    w.mode = 'remote'; w.seen = performance.now(); w.target = new THREE.Vector3(m.x, m.y > 0.19 ? m.y : 0.19, m.z); if (m.v === 'h') w.target.y = m.y; w.ry = m.ry; w.remoteMoving = m.m;
     if (w.g.position.distanceTo(w.target) > 12) w.g.position.copy(w.target);
   }
   send(force) {
@@ -331,7 +337,7 @@ export class City {
     const now = performance.now(), g = this.player.g, moving = this.player.speed > 0.05;
     if (!force && now - (this.sent || 0) < (moving ? 120 : 2000)) return;
     this.sent = now;
-    this.ch.send({ type: 'broadcast', event: 'pos', payload: { id: this.player.id, x: +g.position.x.toFixed(2), y: +g.position.y.toFixed(2), z: +g.position.z.toFixed(2), ry: +g.rotation.y.toFixed(2), m: moving || !!(this.driving && Math.abs(this.driving.v) > 0.3), v: this.driving ? this.driving.ci : undefined } }).catch?.(() => {});
+    this.ch.send({ type: 'broadcast', event: 'pos', payload: { id: this.player.id, x: +g.position.x.toFixed(2), y: +g.position.y.toFixed(2), z: +g.position.z.toFixed(2), ry: +g.rotation.y.toFixed(2), m: moving || this.flying || this.where === 'ride' || !!(this.driving && Math.abs(this.driving.v) > 0.3), v: this.flying ? 'h' : this.driving ? this.driving.ci : undefined } }).catch?.(() => {});
   }
 
   // ---------- rolê: moradores que te acompanham e conversam em roda ----------
@@ -619,6 +625,51 @@ export class City {
     el.textContent = `${this.walkers.length} moradores${n > 1 ? ` · ${n} online agora` : ''}`;
   }
 
+  // ---------- metrô e helicóptero ----------
+  heliNear(p) { const h = this.heli; if (!h || this.flying) return false; const q = h.g.position; return Math.abs(p.y - q.y) < 1.6 && Math.hypot(p.x - q.x, p.z - q.z) < 3.6; }
+  transit(d) {
+    const pl = this.player, g = pl.g, it = this.interiors, M = this.metro, Y = M.deckY;
+    const put = (x, y, z, ry) => { g.position.set(x, y, z); if (ry != null) { g.rotation.y = ry; this.cam.yaw = ry + Math.PI; } this.camInit = false; this.send(true); };
+    const show = (on) => { for (const ch of g.children) if (ch !== pl.label) ch.visible = on; pl.label.position.y = on ? pl.av.height + 0.45 : 2.6; };
+    if (d.act === 'metro-subir') { this.where = 'plat'; this.plat = d.st; this.buildings = M.platformColliders(d.st); put(d.st.top.x, Y, d.st.top.z, -Math.PI / 2); this.toast(`Estação ${d.st.name.toLowerCase()}: espere o trem parar e toque em "Entrar no trem".`); }
+    else if (d.act === 'metro-rua') { const st = this.plat; this.where = 'out'; this.plat = null; this.buildings = this.outside; put(st.street.x, 0.19, st.street.z, 0); }
+    else if (d.act === 'trem') { this.where = 'ride'; this.rideOff = Math.max(-18, Math.min(18, g.position.x - M.train.position.x)); show(false); this.camWalk = { dist: this.cam.dist, pitch: this.cam.pitch }; this.cam.dist = 22; this.cam.pitch = 0.32; this.cam.yaw = Math.PI / 2; this.toast('Você está no metrô. Em cada estação aparece "Descer".'); }
+    else if (d.act === 'trem-descer') {
+      const st = d.st; this.where = 'plat'; this.plat = st; this.buildings = M.platformColliders(st); show(true);
+      if (this.camWalk) { this.cam.dist = this.camWalk.dist; this.cam.pitch = this.camWalk.pitch; this.camWalk = null; }
+      put(Math.max(st.x0 + 1, Math.min(st.x1 - 1, M.train.position.x + this.rideOff)), Y, (st.pz0 + st.pz1) / 2 + 0.6, Math.PI);
+    } else if (d.act === 'heli') {
+      const h = this.heli; this.flying = true; h.heading = h.g.rotation.y; h.vel.set(0, 0, 0); h.vy = 0; it.leaveRoof(); this.where = 'out'; this.buildings = this.outside; show(false);
+      this.camWalk = { dist: this.cam.dist, pitch: this.cam.pitch }; this.cam.dist = 18; this.cam.pitch = 0.38;
+      this.el.querySelector('.heli-ctl').hidden = false;
+      this.toast(this.mobile ? 'Botões ▲ ▼ sobem e descem; o joystick anda para frente e vira.' : 'Espaço sobe, C desce, W/S frente e trás, A/D viram.');
+    } else if (d.act === 'heli-sair') {
+      const h = this.heli, hp = h.g.position, sf = surfaceAt(this.world.buildings, hp.x, hp.z); this.flying = false; h.vel.set(0, 0, 0); h.vy = 0; h.b = sf.b; show(true);
+      this.el.querySelector('.heli-ctl').hidden = true; this.heliUp = this.heliDown = false;
+      if (this.camWalk) { this.cam.dist = this.camWalk.dist; this.cam.pitch = this.camWalk.pitch; this.camWalk = null; }
+      const side = new THREE.Vector3(Math.cos(h.heading), 0, -Math.sin(h.heading)).multiplyScalar(2.6);
+      if (sf.b) { const r = it.roof(sf.b); this.where = 'roof'; this.inB = sf.b; this.buildings = r.colliders; const pos = new THREE.Vector3(hp.x + side.x, sf.y, hp.z + side.z); this.collide(pos); put(pos.x, sf.y, pos.z); }
+      else { this.where = 'out'; this.buildings = this.outside; const pos = new THREE.Vector3(hp.x + side.x, 0.19, hp.z + side.z); this.collide(pos); put(pos.x, 0.19, pos.z); }
+    }
+  }
+  heliFrame(dt) {
+    const h = this.heli, k = this.keys, pos = h.g.position, B = this.world.buildings;
+    const f = Math.max(-1, Math.min(1, (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0) - this.joy.y));
+    const turn = Math.max(-1, Math.min(1, (k.has('a') || k.has('arrowleft') ? 1 : 0) - (k.has('d') || k.has('arrowright') ? 1 : 0) - this.joy.x));
+    const up = (k.has(' ') || this.heliUp ? 1 : 0) - (k.has('c') || k.has('q') || this.heliDown ? 1 : 0);
+    const sf0 = surfaceAt(B, pos.x, pos.z), grounded = pos.y - sf0.y < 0.2;
+    if (!grounded || up > 0) h.heading += turn * dt * 1.5;
+    const dir = new THREE.Vector3(Math.sin(h.heading), 0, Math.cos(h.heading)), want = grounded && up <= 0 ? new THREE.Vector3() : dir.multiplyScalar(f * 24);
+    h.vel.lerp(want, Math.min(1, dt * 1.4)); h.vy += (up * 8 - h.vy) * Math.min(1, dt * 3);
+    const nx = pos.x + h.vel.x * dt, nz = pos.z + h.vel.z * dt, sn = surfaceAt(B, nx, nz);
+    if (pos.y < sn.y - 0.3) h.vel.set(0, 0, 0); else { pos.x = Math.max(-HALF - 60, Math.min(HALF + 60, nx)); pos.z = Math.max(-HALF - 60, Math.min(HALF + 60, nz)); }
+    pos.y = Math.min(170, pos.y + h.vy * dt); const sf = surfaceAt(B, pos.x, pos.z); if (pos.y < sf.y) { pos.y = sf.y; h.vy = Math.max(0, h.vy); }
+    const fwd = h.vel.dot(new THREE.Vector3(Math.sin(h.heading), 0, Math.cos(h.heading))); h.g.rotation.set(Math.max(-0.2, Math.min(0.2, fwd / 100)), h.heading, -turn * 0.12 * Math.min(1, h.vel.length() / 8));
+    const air = pos.y - sf.y > 0.2 || up > 0; h.g.userData.spin += ((air ? 1 : 0.35) - h.g.userData.spin) * Math.min(1, dt * 1.5); spinHeli(h.g, dt);
+    const pl = this.player; pl.g.position.copy(pos); pl.g.rotation.y = h.heading; pl.speed = 0;
+    let dy = h.heading + Math.PI - this.cam.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); this.cam.yaw += dy * Math.min(1, dt * (h.vel.length() > 1 ? 2 : 0.5));
+  }
+
   // ---------- carros ----------
   startDrive(car) {
     const pl = this.player; this.cars.unpark(car);
@@ -664,15 +715,27 @@ export class City {
       if (Math.hypot(p.x - c.exit.x, p.z - c.exit.z) < 1.8) d = { act: 'sair', label: '🚪 Sair para a rua' };
       else if (c.elev && Math.hypot(p.x - c.elev.x, p.z - c.elev.z) < 1.8) d = { act: 'subir', label: '🛗 Subir para a cobertura' };
     } else if (this.where === 'roof' && it.roofCur) {
-      if (Math.hypot(p.x - it.roofCur.down.x, p.z - it.roofCur.down.z) < 2) d = { act: 'descer', label: '🛗 Descer para o térreo' };
+      if (this.heliNear(p)) d = { act: 'heli', label: '🚁 Pilotar o helicóptero' };
+      else if (Math.hypot(p.x - it.roofCur.down.x, p.z - it.roofCur.down.z) < 2) d = { act: 'descer', label: '🛗 Descer para o térreo' };
+    } else if (this.flying) {
+      const h = this.heli, sf = surfaceAt(this.world.buildings, h.g.position.x, h.g.position.z), landed = h.g.position.y - sf.y < 0.2;
+      if (landed) d = sf.rough ? { act: 'nada', label: '🚁 Pouse no chão ou num terraço para sair' } : { act: 'heli-sair', label: '🚁 Sair do helicóptero' };
+    } else if (this.where === 'ride') {
+      const st = this.metro.now; if (st && st.at) d = { act: 'trem-descer', st: st.at, label: `🚉 Descer na estação ${st.at.name.toLowerCase().replace(/^./, (m) => m.toUpperCase())}` };
+    } else if (this.where === 'plat' && this.plat) {
+      const st = this.metro.now, P0 = this.plat;
+      if (Math.hypot(p.x - P0.top.x, p.z - P0.top.z) < 1.8) d = { act: 'metro-rua', label: '⬇ Descer para a rua' };
+      else if (st && st.at === P0) d = { act: 'trem', label: `🚆 Entrar no trem (sai em ${Math.ceil(st.left)} s)`, k: Math.ceil(st.left) };
     } else if (this.driving) {
       d = { act: 'sair-carro', label: '🚗 Sair do carro' };
     } else if (this.where === 'out') {
-      const b = it.nearDoor(p), car = this.cars.near(p);
-      if (car && (!b || Math.hypot(p.x - car.g.position.x, p.z - car.g.position.z) < Math.hypot(p.x - b.out.x, p.z - b.out.z))) d = { act: 'carro', car, label: '🚗 Entrar no carro' };
+      const b = it.nearDoor(p), car = this.cars.near(p), stn = this.metro.stationNear(p);
+      if (stn) d = { act: 'metro-subir', st: stn, label: `🚇 Subir para a estação ${stn.name.toLowerCase().replace(/^./, (m) => m.toUpperCase())}` };
+      else if (this.heliNear(p)) d = { act: 'heli', label: '🚁 Pilotar o helicóptero' };
+      else if (car && (!b || Math.hypot(p.x - car.g.position.x, p.z - car.g.position.z) < Math.hypot(p.x - b.out.x, p.z - b.out.z))) d = { act: 'carro', car, label: '🚗 Entrar no carro' };
       else if (b) d = { act: 'entrar', b, label: `🚪 Entrar · ${b.label}` };
     }
-    const key = d ? d.act + (d.b ? d.b.idx : '') + (d.car ? d.car.id : '') : '';
+    const key = d ? d.act + (d.b ? d.b.idx : '') + (d.car ? d.car.id : '') + (d.st ? d.st.name : '') + (d.k || '') : '';
     if (key === this.doorKey) return; this.doorKey = key; this.door = d;
     const btn = this.el.querySelector('.door-btn'); btn.hidden = !d; if (d) btn.textContent = d.label + (this.mobile ? '' : '  (E)');
   }
@@ -680,6 +743,8 @@ export class City {
     const d = this.door, pl = this.player; if (!d || !pl) return;
     const it = this.interiors, g = pl.g;
     const put = (pos, ry) => { g.position.copy(pos); g.rotation.y = ry; this.cam.yaw = ry + Math.PI; this.camInit = false; this.send(true); };
+    if (d.act === 'nada') return;
+    if (['metro-subir', 'metro-rua', 'trem', 'trem-descer', 'heli', 'heli-sair'].includes(d.act)) { this.transit(d); this.doorKey = null; this.doorAt = 0; this.savePos(true); return; }
     if (d.act === 'carro') { this.startDrive(d.car); this.doorKey = null; this.doorAt = 0; return; }
     if (d.act === 'sair-carro') { this.stopDrive(); this.doorKey = null; this.doorAt = 0; return; }
     if (d.act === 'entrar' || d.act === 'descer') {
@@ -714,8 +779,11 @@ export class City {
     // controle do seu avatar, relativo à câmera
     let ix = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0) + this.joy.x;
     let iz = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0) + this.joy.y;
-    const mag = this.driving ? 0 : Math.min(1, Math.hypot(ix, iz));
-    if (this.driving) this.driveFrame(dt);
+    const mag = this.driving || this.flying || this.where === 'ride' ? 0 : Math.min(1, Math.hypot(ix, iz));
+    const st = this.metro.update();
+    if (this.where === 'ride') { this.player.g.position.set(this.metro.train.position.x + this.rideOff, this.metro.deckY + 0.2, this.metro.train.position.z); this.player.speed = 0; }
+    else if (this.flying) this.heliFrame(dt);
+    else if (this.driving) this.driveFrame(dt);
     else if (mag > 0.08) {
       const run = k.has('shift') || Math.hypot(this.joy.x, this.joy.y) > 0.92, sp = (run ? 6.2 : 3.2) * mag;
       const a = Math.atan2(ix, iz) + this.cam.yaw, dir = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
@@ -739,6 +807,7 @@ export class City {
       const g = w.g, vis = g.position.distanceTo(cp) < far; g.visible = vis;
       if (w.mode === 'remote' && now - w.seen > 6000) { w.mode = 'npc'; w.node = [2, 2]; this.pickTarget(w); }
       if (w.ai && vis) this.bubble(w, pl, now);
+      if (w.car && w.carKind === 'h' && vis) spinHeli(w.car, dt);
       if (w.workT > 0 && w.mode === 'npc' && !w.chatting) {
         w.workT -= dt; const to = w.workAt.clone().sub(g.position); to.y = 0; const d = to.length();
         if (d > 0.5) { to.multiplyScalar(1 / d); const before = g.position.clone(); g.position.addScaledVector(to, Math.min(d, 2.4 * dt)); this.collide(g.position, 0.3); if (g.position.distanceTo(before) < 0.01) g.position.copy(w.workAt); const want = Math.atan2(to.x, to.z); let dr = want - g.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); g.rotation.y += dr * Math.min(1, dt * 6); w.speed = 0.7; }
