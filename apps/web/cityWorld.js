@@ -10,10 +10,14 @@ import { rng } from '../../packages/domain/data.js';
 export const P = 38;          // distância entre eixos de ruas
 export const ROAD = 12;       // largura do asfalto
 export const SIDE = 3.2;      // largura da calçada
-export const NB = 2;          // quarteirões de -NB a NB
+export const NB = 4;          // quarteirões de -NB a NB (9 x 9)
 export const HALF = (NB + 0.5) * P;
 export const LINES = Array.from({ length: NB * 2 + 2 }, (_, i) => (i - NB - 0.5) * P);
 export const WALK_OFF = ROAD / 2 + SIDE / 2; // pedestres andam no meio da calçada
+// Bairros: centro comercial (anel 0-1), hotéis e escritórios (anel 2), residencial (anéis 3-4)
+export const district = (bx, bz) => { const d = Math.max(Math.abs(bx), Math.abs(bz)); return d <= 1 ? 'centro' : d === 2 ? 'hoteis' : 'residencial'; };
+const HOTEL_BLOCKS = [[2, -1], [-2, 1], [0, -2], [1, 2], [-2, -2], [2, 2]];
+const HOTEL_NAMES = ['HOTEL AURORA', 'HOTEL MIRANTE', 'HOTEL ESTRELA', 'GRANDE HOTEL LUA', 'HOTEL HORIZONTE', 'HOTEL FAROL'];
 // Terreno da obra coletiva: quarteirão logo a leste da praça, 19 m x 19 m, entrada virada para a praça (x = 0)
 export const LOT_BLOCK = [1, 0], LOT_SIZE = 19;
 export const LOT = { x0: LOT_BLOCK[0] * P - LOT_SIZE / 2, z0: LOT_BLOCK[1] * P - LOT_SIZE / 2, size: LOT_SIZE };
@@ -139,38 +143,105 @@ export function buildCity(scene, renderer, { mobile }) {
   const shopMats = shopCols.map(c => new THREE.MeshStandardMaterial({ map: shopMap, emissive: c, emissiveMap: shopEm, emissiveIntensity: 0.9, roughness: 0.35, metalness: 0.2 }));
   const shopByCol = shopCols.map(() => []);
   const inner = B - SIDE * 2;
+  const buildings = []; // prédios e casas, para portas e interiores
+  // casas: parede clara (tingida por casa), janelas acesas e porta
+  const houseMap = canvasTex(256, 256, (c) => { c.fillStyle = '#d8d2c6'; c.fillRect(0, 0, 256, 256); noise(c, 256, 256, 1600, 0.1); c.fillStyle = '#1a1c22'; c.fillRect(30, 40, 70, 60); c.fillRect(156, 40, 70, 60); c.fillRect(30, 160, 70, 60); c.fillStyle = '#4a3020'; c.fillRect(160, 140, 60, 116); c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(0, 124, 256, 6); }, true);
+  const houseEm = canvasTex(256, 256, (c) => { c.fillStyle = '#000'; c.fillRect(0, 0, 256, 256); c.fillStyle = 'rgba(255,200,130,.85)'; c.fillRect(34, 44, 62, 52); c.fillRect(34, 164, 62, 52); c.fillStyle = 'rgba(255,200,130,.35)'; c.fillRect(160, 44, 62, 52); }, true);
+  const houseMat = new THREE.MeshStandardMaterial({ map: houseMap, emissive: 0xffffff, emissiveMap: houseEm, emissiveIntensity: 0.8, roughness: 0.85, vertexColors: true });
+  // andar de cima das casas: só janelas, sem porta
+  const upMap = canvasTex(256, 256, (c) => { c.fillStyle = '#d8d2c6'; c.fillRect(0, 0, 256, 256); noise(c, 256, 256, 1600, 0.1); c.fillStyle = '#1a1c22'; c.fillRect(30, 80, 70, 70); c.fillRect(156, 80, 70, 70); c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(0, 0, 256, 6); }, true);
+  const upEm = canvasTex(256, 256, (c) => { c.fillStyle = '#000'; c.fillRect(0, 0, 256, 256); c.fillStyle = 'rgba(255,200,130,.8)'; c.fillRect(34, 84, 62, 62); c.fillStyle = 'rgba(255,200,130,.3)'; c.fillRect(160, 84, 62, 62); }, true);
+  const houseUpMat = new THREE.MeshStandardMaterial({ map: upMap, emissive: 0xffffff, emissiveMap: upEm, emissiveIntensity: 0.8, roughness: 0.85, vertexColors: true });
+  const houseUpG = [];
+  const roofHouseMat = new THREE.MeshStandardMaterial({ color: 0x7a3b2a, roughness: 0.8, flatShading: true, vertexColors: true });
+  const houseG = [], houseRoofG = [], fenceHG = [];
+  const tint = (g, col) => { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([col.r, col.g, col.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+  const wallCols = ['#f2e6d0', '#cfe3e0', '#f0d5c2', '#e4e0f0', '#f5efc9', '#d9e8cf', '#ffffff'].map(c => new THREE.Color(c));
+  const roofCols = ['#7a3b2a', '#5a2f26', '#3c4250', '#6b4a2f', '#8a4a32'].map(c => new THREE.Color(c));
+  // letreiros de hotel: nome em neon no alto, dos dois lados
+  const hotelSign = (name, w, x, y, z, rotY) => {
+    const tex = canvasTex(1024, 192, (c, W, H) => { c.fillStyle = '#05060a'; c.fillRect(0, 0, W, H); c.shadowColor = '#ffb35c'; c.shadowBlur = 24; c.fillStyle = '#ffd59a'; c.font = 'bold 110px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name, W / 2, H / 2 + 6); }, false);
+    const sw = Math.min(w * 0.95, 16), m = new THREE.Mesh(new THREE.BoxGeometry(sw, sw * 0.19, 0.3), new THREE.MeshBasicMaterial({ map: tex }));
+    m.position.set(x, y + sw * 0.12, z); m.rotation.y = rotY; scene.add(m);
+  };
+  let hotelIdx = 0, tallestHotel = null;
   for (let bx = -NB; bx <= NB; bx++) for (let bz = -NB; bz <= NB; bz++) {
     const cx = bx * P, cz = bz * P;
     if (bx === 0 && bz === 0) continue; // praça
     if (bx === LOT_BLOCK[0] && bz === LOT_BLOCK[1]) { r(); r(); continue; } // terreno da obra coletiva
     if (bx === POWER_BLOCK[0] && bz === POWER_BLOCK[1]) { r(); r(); continue; } // central de energia
-    const central = Math.abs(bx) + Math.abs(bz) <= 1;
-    const lots = r() < 0.35 ? [[0, 0, inner, inner]] : r() < 0.5 ? [[-inner / 4, 0, inner / 2 - 0.6, inner], [inner / 4, 0, inner / 2 - 0.6, inner]]
+    const dist = district(bx, bz), isHotel = HOTEL_BLOCKS.some(([a, b]) => a === bx && b === bz);
+    const ringR = Math.max(Math.abs(bx), Math.abs(bz));
+    // bairro residencial: casas com quintal (o anel 3 mistura casas e prédios baixos)
+    if (dist === 'residencial' && (ringR === 4 || r() < 0.55)) {
+      const per = 3, cell = inner / per;
+      for (let i = 0; i < per; i++) for (let j = 0; j < per; j++) {
+        if (i === 1 && j === 1) { // miolo do quarteirão: quintal com árvore
+          continue;
+        }
+        const hw = cell * (0.62 + r() * 0.14), hd = cell * (0.55 + r() * 0.14), floors = r() < 0.4 ? 2 : 1, hh = floors * 3.1;
+        const x = cx - inner / 2 + cell * (i + 0.5), z = cz - inner / 2 + cell * (j + 0.5);
+        const col = wallCols[Math.floor(r() * wallCols.length)], rc = roofCols[Math.floor(r() * roofCols.length)];
+        houseG.push(tint(box(hw, 3.1, hd, x, 3.1 / 2 + 0.18, z, hw, 3.1, 1, 1), col));
+        if (floors > 1) houseUpG.push(tint(box(hw, 3.1, hd, x, 3.1 * 1.5 + 0.18, z, hw, 3.1, 1, 1), col));
+        const roof = new THREE.ConeGeometry(Math.max(hw, hd) * 0.78, 1.8 + r() * 0.8, 4, 1); roof.rotateY(Math.PI / 4); roof.scale(hw / Math.max(hw, hd), 1, hd / Math.max(hw, hd)); roof.translate(x, hh + 0.18 + 0.95, z);
+        houseRoofG.push(tint(roof, rc));
+        // porta virada para a rua mais próxima
+        const face = Math.abs(x - cx) > Math.abs(z - cz) ? (x > cx ? 'L' : 'O') : (z > cz ? 'S' : 'N');
+        buildings.push({ x, z, w: hw, d: hd, h: hh, kind: 'casa', floors, face });
+        colliders.push({ x0: x - hw / 2, x1: x + hw / 2, z0: z - hd / 2, z1: z + hd / 2 });
+      }
+      continue;
+    }
+    const central = dist === 'centro';
+    const lots = isHotel || central && r() < 0.5 ? [[0, 0, inner, inner]] : r() < 0.35 ? [[0, 0, inner, inner]] : r() < 0.5 ? [[-inner / 4, 0, inner / 2 - 0.6, inner], [inner / 4, 0, inner / 2 - 0.6, inner]]
       : [[-inner / 4, -inner / 4, inner / 2 - 0.6, inner / 2 - 0.6], [inner / 4, -inner / 4, inner / 2 - 0.6, inner / 2 - 0.6], [-inner / 4, inner / 4, inner / 2 - 0.6, inner / 2 - 0.6], [inner / 4, inner / 4, inner / 2 - 0.6, inner / 2 - 0.6]];
-    for (const [ox, oz, w, d] of lots) {
-      const style = central && r() < 0.6 ? 'vidro' : styles[Math.floor(r() * styles.length)], f = facades[style];
-      const total = central ? 30 + r() * 55 : 10 + Math.pow(r(), 1.4) * 34;
+    for (const [ox, oz, w0, d0] of lots) {
+      const w = isHotel ? w0 * 0.82 : w0, d = isHotel ? d0 * 0.82 : d0;
+      const style = isHotel ? (r() < 0.5 ? 'moderno' : 'vidro') : central && r() < 0.65 ? 'vidro' : dist === 'residencial' ? (r() < 0.6 ? 'tijolo' : 'concreto') : styles[Math.floor(r() * styles.length)], f = facades[style];
+      const total = isHotel ? 48 + r() * 30 : central ? 34 + r() * 60 : dist === 'hoteis' ? 16 + Math.pow(r(), 1.2) * 40 : 9 + r() * 14;
       const x = cx + ox, z = cz + oz, shopH = 4.2;
-      // térreo com lojas iluminadas
+      // térreo com lojas iluminadas (hotel: saguão)
       const ci = Math.floor(r() * shopCols.length);
       shopByCol[ci].push(box(w, shopH, d, x, shopH / 2 + 0.18, z, 6, shopH, 1, 1));
       // faixa de letreiro
-      if (r() < 0.7) { const sw = w * (0.4 + r() * 0.4), s = new THREE.BoxGeometry(sw, 0.7, 0.18); const face = Math.floor(r() * 4), off = [[0, d / 2 + 0.1], [0, -d / 2 - 0.1], [w / 2 + 0.1, 0], [-w / 2 - 0.1, 0]][face]; if (face > 1) s.rotateY(Math.PI / 2); s.translate(x + off[0], shopH + 0.2, z + off[1]); signG.push({ g: s, c: shopCols[Math.floor(r() * shopCols.length)] }); }
+      if (!isHotel && r() < 0.7) { const sw = w * (0.4 + r() * 0.4), s = new THREE.BoxGeometry(sw, 0.7, 0.18); const face = Math.floor(r() * 4), off = [[0, d / 2 + 0.1], [0, -d / 2 - 0.1], [w / 2 + 0.1, 0], [-w / 2 - 0.1, 0]][face]; if (face > 1) s.rotateY(Math.PI / 2); s.translate(x + off[0], shopH + 0.2, z + off[1]); signG.push({ g: s, c: shopCols[Math.floor(r() * shopCols.length)] }); }
       // corpo em até 3 recuos
-      let y = shopH + 0.18, cw2 = w, cd2 = d; const tiers = total > 40 ? 3 : total > 22 ? 2 : 1;
+      let y = shopH + 0.18, cw2 = w, cd2 = d; const tiers = isHotel ? 2 : total > 40 ? 3 : total > 22 ? 2 : 1;
       for (let t = 0; t < tiers; t++) {
-        const h = t === tiers - 1 ? total - (y - shopH) : (total - shopH) * (t === 0 ? 0.55 : 0.3);
+        const h = t === tiers - 1 ? total - (y - shopH) : (total - shopH) * (t === 0 ? (isHotel ? 0.8 : 0.55) : 0.3);
         if (h < 3) break;
         byStyle[style].push(box(cw2, h, cd2, x, y + h / 2, z, f.cellW, f.cellH, f.cols, f.rows));
         y += h;
         const pr = new THREE.BoxGeometry(cw2 + 0.25, 0.5, cd2 + 0.25); pr.translate(x, y + 0.25, z); roofG.push(pr);
-        cw2 *= 0.78; cd2 *= 0.78;
+        if (t < tiers - 1) { cw2 *= 0.78; cd2 *= 0.78; }
       }
-      // telhado: caixas d'água, ar-condicionado e antenas
-      for (let k = 0; k < 2 + Math.floor(r() * 3); k++) { const a = new THREE.BoxGeometry(1 + r() * 2, 0.8 + r() * 1.6, 1 + r() * 2); a.translate(x + (r() - 0.5) * cw2 * 0.8, y + 0.9, z + (r() - 0.5) * cd2 * 0.8); acG.push(a); }
-      if (total > 45) { const ant = new THREE.CylinderGeometry(0.08, 0.12, 8, 6); ant.translate(x, y + 4.5, z); acG.push(ant); }
+      const kind = isHotel ? 'hotel' : central || total > 28 ? 'escritorio' : dist === 'residencial' ? 'residencial' : 'comercial';
+      const face = Math.abs(x) > Math.abs(z) ? (x > 0 ? 'O' : 'L') : (z > 0 ? 'N' : 'S'); // entrada virada para o centro
+      const bInfo = { x, z, w, d, h: y - 0.18, kind, face, roofY: y + 0.5, roofW: cw2, roofD: cd2 };
+      if (isHotel) {
+        bInfo.name = HOTEL_NAMES[hotelIdx++ % HOTEL_NAMES.length];
+        hotelSign(bInfo.name, cw2, x, y + 0.5, z + cd2 / 2 - 0.2, 0); hotelSign(bInfo.name, cw2, x, y + 0.5, z - cd2 / 2 + 0.2, Math.PI);
+        // toldo na entrada
+        const fz = face === 'N' ? -d / 2 : face === 'S' ? d / 2 : 0, fx = face === 'O' ? -w / 2 : face === 'L' ? w / 2 : 0;
+        const aw = new THREE.BoxGeometry(fx ? 1.6 : 5, 0.15, fx ? 5 : 1.6); aw.translate(x + fx + Math.sign(fx) * 0.8, 3.4, z + fz + Math.sign(fz) * 0.8); signG.push({ g: aw, c: 0xffc477 });
+        if (!tallestHotel || bInfo.h > tallestHotel.h) tallestHotel = bInfo;
+      } else {
+        // telhado: caixas d'água, ar-condicionado e antenas
+        for (let k = 0; k < 2 + Math.floor(r() * 3); k++) { const a = new THREE.BoxGeometry(1 + r() * 2, 0.8 + r() * 1.6, 1 + r() * 2); a.translate(x + (r() - 0.5) * cw2 * 0.8, y + 0.9, z + (r() - 0.5) * cd2 * 0.8); acG.push(a); }
+        if (total > 45) { const ant = new THREE.CylinderGeometry(0.08, 0.12, 8, 6); ant.translate(x + cw2 * 0.3, y + 4.5, z + cd2 * 0.3); acG.push(ant); }
+      }
+      buildings.push(bInfo);
       colliders.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
     }
+  }
+  // heliponto na cobertura do hotel mais alto (o helicóptero chega na parte 4)
+  let helipad = null;
+  if (tallestHotel) {
+    const t = tallestHotel, padTex = canvasTex(256, 256, (c) => { c.fillStyle = '#2b2f36'; c.fillRect(0, 0, 256, 256); c.strokeStyle = '#ffd34d'; c.lineWidth = 12; c.beginPath(); c.arc(128, 128, 104, 0, 6.3); c.stroke(); c.fillStyle = '#ffffff'; c.font = 'bold 150px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('H', 128, 138); }, false);
+    const sz = Math.min(t.roofW, t.roofD) * 0.7, pad = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.8 }));
+    pad.rotation.x = -Math.PI / 2; pad.position.set(t.x, t.roofY + 0.02, t.z); scene.add(pad);
+    helipad = { x: t.x, y: t.roofY, z: t.z, size: sz, hotel: t.name };
   }
 
   // ---------- terreno da obra coletiva ----------
@@ -261,6 +332,7 @@ export function buildCity(scene, renderer, { mobile }) {
   const meshes = [];
   for (const s of styles) if (byStyle[s].length) { const m = new THREE.Mesh(mergeGeometries(byStyle[s]), mats[s]); m.castShadow = m.receiveShadow = true; scene.add(m); meshes.push(m); }
   shopByCol.forEach((list, i) => { if (list.length) scene.add(new THREE.Mesh(mergeGeometries(list), shopMats[i])); });
+  if (houseG.length) { const hm = new THREE.Mesh(mergeGeometries(houseG), houseMat); hm.castShadow = hm.receiveShadow = true; scene.add(hm); const rm = new THREE.Mesh(mergeGeometries(houseRoofG), roofHouseMat); rm.castShadow = true; scene.add(rm); if (houseUpG.length) { const um = new THREE.Mesh(mergeGeometries(houseUpG), houseUpMat); um.castShadow = um.receiveShadow = true; scene.add(um); } }
   const roofM = new THREE.MeshStandardMaterial({ color: 0x23262e, roughness: 0.9 });
   scene.add(new THREE.Mesh(mergeGeometries(roofG), roofM), new THREE.Mesh(mergeGeometries(acG), new THREE.MeshStandardMaterial({ color: 0x4a4f5a, roughness: 0.6, metalness: 0.3 })));
   const signByCol = new Map(); for (const { g, c } of signG) { if (!signByCol.has(c)) signByCol.set(c, []); signByCol.get(c).push(g); }
@@ -298,7 +370,7 @@ export function buildCity(scene, renderer, { mobile }) {
   const treePos = [];
   for (const v of LINES) for (let k = -HALF + P / 4; k < HALF; k += P / 2) {
     if (LINES.some(l => Math.abs(k - l) < ROAD / 2 + 3)) continue;
-    if (r() < 0.75) treePos.push([v - ROAD / 2 - 1.2, k + 3]); if (r() < 0.75) treePos.push([k + 3, v + ROAD / 2 + 1.2]);
+    const tp = mobile ? 0.45 : 0.75; if (r() < tp) treePos.push([v - ROAD / 2 - 1.2, k + 3]); if (r() < tp) treePos.push([k + 3, v + ROAD / 2 + 1.2]);
   }
   const trunks = new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: 0x3b2b20, roughness: 0.9 }), treePos.length + 10);
   const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ color: 0x1f4a33, roughness: 0.85, flatShading: true }), treePos.length + 10);
@@ -332,7 +404,7 @@ export function buildCity(scene, renderer, { mobile }) {
   const wheelG = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 14); wheelG.rotateZ(Math.PI / 2);
   const wheelM = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 }), glassM = new THREE.MeshStandardMaterial({ color: 0x0c1220, roughness: 0.05, metalness: 0.9 });
   const headM = new THREE.MeshBasicMaterial({ color: 0xfff3d6 }), tailM = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-  const cars = [], nCars = mobile ? 10 : 18;
+  const cars = [], nCars = mobile ? 16 : 30;
   for (let i = 0; i < nCars; i++) {
     const g = new THREE.Group(), col = carColors[i % carColors.length];
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.62, 4.2), new THREE.MeshStandardMaterial({ color: col, roughness: 0.25, metalness: 0.6 })); body.position.y = 0.62;
@@ -352,7 +424,7 @@ export function buildCity(scene, renderer, { mobile }) {
   cars.forEach(placeCar);
 
   return {
-    colliders, lampSpots, moon, power,
+    colliders, lampSpots, moon, power, buildings, helipad,
     update(dt, focus, avoid) {
       for (const car of cars) {
         // freia se alguém está logo à frente na faixa

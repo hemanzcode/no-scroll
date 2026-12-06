@@ -46,6 +46,7 @@ export class City {
     this.onMessage = onMessage; this.api = api; this.meId = me; this.toast = toast; this.onClose = onClose; this.onEditAvatar = onEditAvatar; this.mobile = mobile;
     this.keys = new Set(); this.joy = { x: 0, y: 0 }; this.walkers = []; this.byId = new Map(); this.buildings = [];
     this.cam = { yaw: 0, pitch: 0.42, dist: 9 }; this.online = new Map();
+    if (/[?&]debugcity\b/.test(location.search)) window.__city = this; // só para testes locais
     this.role = { grp: null, following: [], last: 0 }; // rolê: moradores que decidiram te acompanhar
   }
 
@@ -152,7 +153,7 @@ export class City {
     const nodePos = (n) => new THREE.Vector3(LINES[n[0]] + lane, 0.19, LINES[n[1]] + lane);
     let node = [pos0 - (home.x < 0 ? 1 : 0), pos0 - (home.z < 0 ? 1 : 0)], prev = null;
     const path = [node];
-    for (let s2 = 0, n = 6 + Math.floor(rnd() * 7); s2 < n; s2++) {
+    for (let s2 = 0, n = 8 + Math.floor(rnd() * 10); s2 < n; s2++) {
       const [i, j] = node, opts = [];
       if (i > 0) opts.push([i - 1, j]); if (i < LINES.length - 1) opts.push([i + 1, j]); if (j > 0) opts.push([i, j - 1]); if (j < LINES.length - 1) opts.push([i, j + 1]);
       const ok = prev && opts.length > 1 ? opts.filter(o => o[0] !== prev[0] || o[1] !== prev[1]) : opts;
