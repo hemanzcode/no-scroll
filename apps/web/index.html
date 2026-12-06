@@ -399,6 +399,14 @@ button.person:hover{background:rgba(255,255,255,.05)}
 .npc-chat .voz svg,.npc-form .mic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .npc-chat .voz[aria-pressed=true]{color:#cdb9ff;border-color:rgba(183,156,255,.5)}.npc-chat .voz[aria-pressed=false] .w{opacity:.2}
 .npc-form .mic.on{color:#ff9d8f;border-color:#ff7d6b;animation:pulse 1.2s infinite}
+
+.composer[hidden]{display:none}.composer .mic{padding:0 12px;font-size:18px}
+.recbar{display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid rgba(255,255,255,.08)}.recbar[hidden]{display:none}
+.recbar .dot{width:10px;height:10px;border-radius:50%;background:#ff4d4d;animation:recblink 1s infinite}.recbar .sub{flex:1;font-size:12px;opacity:.7}
+@keyframes recblink{50%{opacity:.25}}
+.voice{display:flex;align-items:center;gap:8px;min-width:180px}.voice .vplay{width:34px;height:34px;padding:0;border-radius:50%;flex:none}
+.voice .vbar{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}.voice .vbar i{display:block;height:100%;width:0;background:currentColor;opacity:.8}
+.voice small{font-size:11px;opacity:.75;min-width:30px}
 </style>
 </head>
 <body>

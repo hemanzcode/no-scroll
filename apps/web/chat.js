@@ -56,7 +56,8 @@ export class ChatScreen {
     th.innerHTML = `<header class="thead"><button class="btn icon-back" data-act="list" aria-label="Voltar às conversas">←</button>${this.pic(c, 36)}<span class="cmeta"><b>${esc(this.title(c))}</b><small>${c.kind === 'grupo' ? `${c.member_count} participantes` : (o => '@' + esc(o.username || '') + (o.is_agent ? ' · agente de IA' : ''))((c.members || []).find(m => m.id !== this.meId()) || {})}</small></span>
         <span class="tacts">${c.kind === 'grupo' ? `<button class="btn" data-act="members">Participantes</button>${admin ? '<button class="btn" data-act="add">Adicionar</button><button class="btn" data-act="rename">Renomear</button>' : ''}<button class="btn" data-act="leave">Sair do grupo</button>` : '<button class="btn" data-act="leave">Apagar da lista</button>'}</span></header>
       <ol class="msgs" id="ch-msgs" aria-live="polite"><li class="sub pad">Carregando…</li></ol>
-      <form class="composer" id="ch-form"><textarea id="ch-text" rows="1" maxlength="2000" placeholder="Escreva uma mensagem" aria-label="Mensagem"></textarea><button class="btn pri">Enviar</button></form>`;
+      <form class="composer" id="ch-form"><textarea id="ch-text" rows="1" maxlength="2000" placeholder="Escreva uma mensagem" aria-label="Mensagem"></textarea>${this.canVoice() ? '<button type="button" class="btn mic" data-act="mic" aria-label="Gravar mensagem de voz" title="Gravar mensagem de voz">🎤</button>' : ''}<button class="btn pri">Enviar</button></form>
+      <div class="recbar" id="ch-rec" hidden><span class="dot"></span><b id="ch-rec-t">0:00</b><span class="sub">Gravando… até 2 minutos</span><button type="button" class="btn" data-act="rec-cancel">Cancelar</button><button type="button" class="btn pri" data-act="rec-send">Enviar áudio</button></div>`;
     try { this.msgs = await this.api.chat.messages(id); } catch (e) { this.msgs = []; this.toast(e.message || 'Não foi possível carregar as mensagens.'); }
     if (this.cur !== c) return;
     this.renderMsgs(true);
@@ -71,9 +72,60 @@ export class ChatScreen {
       if (!m.sender_id) { prev = null; return `<li class="sys">${esc(m.body)}</li>`; }
       const mine = m.sender_id === this.meId(), first = !prev || prev.sender_id !== m.sender_id || new Date(m.created_at) - new Date(prev.created_at) > 5 * 60000; prev = m;
       const who = this.member(m.sender_id);
-      return `<li class="msg ${mine ? 'mine' : ''} ${first ? 'first' : ''}">${!mine && group && first ? face(who, 28) : '<span class="cav-gap"></span>'}<div class="bubble">${!mine && group && first ? `<b>${esc(who ? who.display_name : 'Alguém')}</b>` : ''}<p>${esc(m.body)}</p><time>${fmtTime(m.created_at)}</time></div></li>`;
+      return `<li class="msg ${mine ? 'mine' : ''} ${first ? 'first' : ''}">${!mine && group && first ? face(who, 28) : '<span class="cav-gap"></span>'}<div class="bubble">${!mine && group && first ? `<b>${esc(who ? who.display_name : 'Alguém')}</b>` : ''}${m.audio_path ? this.voiceHtml(m) : `<p>${esc(m.body)}</p>`}<time>${fmtTime(m.created_at)}</time></div></li>`;
     }).join('') : '<li class="sys">Nenhuma mensagem ainda. Mande a primeira.</li>';
     if (scroll) ol.scrollTop = ol.scrollHeight;
+  }
+
+  // ---------- mensagens de voz ----------
+  canVoice() { return !!(this.api.chat.sendAudio && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder); }
+  voiceHtml(m) {
+    const s = Math.max(1, Math.round((m.audio_ms || 0) / 1000)), dur = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    return `<div class="voice" data-voice="${esc(m.id)}"><button type="button" class="btn vplay" data-act="vplay" data-id="${esc(m.id)}" aria-label="Tocar mensagem de voz" ${m.pending ? 'disabled' : ''}>▶</button><span class="vbar"><i></i></span><small>${m.pending ? 'enviando…' : dur}</small></div>`;
+  }
+  async playVoice(id, btn) {
+    const m = this.msgs.find(x => String(x.id) === String(id)); if (!m || !m.audio_path) return;
+    if (this.vAudio && this.vId === id) { if (this.vAudio.paused) this.vAudio.play().catch(() => {}); else this.vAudio.pause(); return; }
+    if (this.vAudio) { this.vAudio.pause(); this.vAudio = null; }
+    try {
+      const url = m.localUrl || await this.api.chat.audioUrl(m.audio_path);
+      const a = new Audio(url); this.vAudio = a; this.vId = id;
+      const box = () => this.el && this.el.querySelector(`[data-voice="${CSS.escape(String(id))}"]`);
+      const sync = () => { const b = box(); if (!b) return; b.querySelector('.vplay').textContent = a.paused ? '▶' : '❚❚'; const d = a.duration && isFinite(a.duration) ? a.duration : (m.audio_ms || 1000) / 1000; b.querySelector('.vbar i').style.width = Math.min(100, a.currentTime / d * 100) + '%'; };
+      for (const ev of ['play', 'pause', 'timeupdate']) a.addEventListener(ev, sync);
+      a.addEventListener('ended', () => { a.currentTime = 0; sync(); const b = box(); if (b) b.querySelector('.vbar i').style.width = '0%'; });
+      await a.play();
+    } catch (e) { this.toast(e.message && !/play\(\)/.test(e.message) ? e.message : 'Não foi possível tocar este áudio neste aparelho.'); }
+  }
+  async startRec() {
+    if (this.rec || !this.cur) return;
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+    catch (e) { this.toast('Libere o microfone para o site nas permissões do navegador para gravar áudio.'); return; }
+    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+    const mr = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : undefined), chunks = [];
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    this.rec = { mr, stream, chunks, t0: performance.now(), conv: this.cur };
+    this.el.querySelector('#ch-rec').hidden = false; this.el.querySelector('#ch-form').hidden = true;
+    const tick = () => { if (!this.rec) return; const s = Math.floor((performance.now() - this.rec.t0) / 1000); const t = this.el && this.el.querySelector('#ch-rec-t'); if (t) t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (s >= 120) this.stopRec(true); };
+    this.rec.timer = setInterval(tick, 250); mr.start(250);
+  }
+  stopRec(send) {
+    const r = this.rec; if (!r) return; this.rec = null; clearInterval(r.timer);
+    const ms = performance.now() - r.t0;
+    if (this.el) { const bar = this.el.querySelector('#ch-rec'), f = this.el.querySelector('#ch-form'); if (bar) bar.hidden = true; if (f) f.hidden = false; }
+    r.mr.onstop = () => { r.stream.getTracks().forEach(t => t.stop()); if (send && ms > 600) this.sendVoice(r.conv, new Blob(r.chunks, { type: r.mr.mimeType || 'audio/webm' }), ms); else if (send) this.toast('Áudio curto demais. Segure um pouco mais.'); };
+    try { r.mr.stop(); } catch (e) { r.stream.getTracks().forEach(t => t.stop()); }
+  }
+  async sendVoice(conv, blob, ms) {
+    const temp = { id: 'tmp' + Date.now(), conversation_id: conv.id, sender_id: this.meId(), body: '🎤 Mensagem de voz', audio_path: 'local', audio_ms: ms, localUrl: URL.createObjectURL(blob), created_at: new Date().toISOString(), pending: true };
+    if (this.cur === conv) { this.msgs.push(temp); this.renderMsgs(true); }
+    try {
+      const m = await this.api.chat.sendAudio(conv.id, blob, ms); m.localUrl = temp.localUrl;
+      const i = this.msgs.indexOf(temp); if (i >= 0 && !this.msgs.some(x => x.id === m.id)) this.msgs[i] = m; else if (i >= 0) this.msgs.splice(i, 1);
+      conv.last = { body: m.body, sender_id: m.sender_id, created_at: m.created_at }; conv.last_message_at = m.created_at;
+      this.list.sort((a, b) => new Date(b.last_message_at) - new Date(a.last_message_at)); this.renderList(); if (this.cur === conv) this.renderMsgs(true);
+    } catch (e) { const i = this.msgs.indexOf(temp); if (i >= 0) this.msgs.splice(i, 1); this.renderMsgs(); this.toast(e.message || 'O áudio não foi enviado. Tente de novo.'); }
   }
 
   async send() {
@@ -163,13 +215,17 @@ export class ChatScreen {
     if (t.dataset.dm) { this.el.querySelector('#ch-dialog').hidden = true; return this.startDm(t.dataset.dm); }
     const a = t.dataset.act;
     if (a === 'back') this.close();
-    else if (a === 'list') { this.el.classList.remove('in-thread'); this.cur = null; this.renderList(); }
+    else if (a === 'list') { this.stopRec(false); this.el.classList.remove('in-thread'); this.cur = null; this.renderList(); }
     else if (a === 'new-dm') this.dialog('dm');
     else if (a === 'new-group') this.dialog('group');
     else if (a === 'add') this.dialog('add');
     else if (a === 'rename') this.dialog('rename');
     else if (a === 'members') this.dialog('members');
     else if (a === 'close-dlg') this.el.querySelector('#ch-dialog').hidden = true;
+    else if (a === 'mic') this.startRec();
+    else if (a === 'rec-cancel') this.stopRec(false);
+    else if (a === 'rec-send') this.stopRec(true);
+    else if (a === 'vplay') this.playVoice(t.dataset.id, t);
     else if (a === 'leave') this.askLeave();
     else if (a === 'confirm-leave') this.leave();
   }
@@ -189,5 +245,5 @@ export class ChatScreen {
     }
     if (e.key === 'Escape') { const d = this.el.querySelector('#ch-dialog'); if (!d.hidden) d.hidden = true; else if (this.cur && this.mobile) { this.el.classList.remove('in-thread'); this.cur = null; } else this.close(); }
   }
-  close() { this.unsub && this.unsub(); this.el.remove(); this.el = null; this.onClose && this.onClose(); }
+  close() { this.stopRec(false); if (this.vAudio) this.vAudio.pause(); this.unsub && this.unsub(); this.el.remove(); this.el = null; this.onClose && this.onClose(); }
 }

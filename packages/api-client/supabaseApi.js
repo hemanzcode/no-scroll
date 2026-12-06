@@ -280,6 +280,20 @@ export async function connectSupabase(url, key, wait = 6000) {
         list: async () => ok(await sb.rpc('chat_list')) || [],
         messages: async (id) => ok(await sb.rpc('chat_messages', { p_conv: id })) || [],
         send: async (id, body) => ok(await sb.rpc('chat_send', { p_conv: id, p_body: body })),
+        // mensagem de voz: sobe o áudio para o bucket privado e registra na conversa
+        async sendAudio(id, blob, ms) {
+          const uid = (await sb.auth.getSession()).data.session?.user?.id; if (!uid) throw new Error('É preciso estar autenticado.');
+          const type = (blob.type || 'audio/webm').split(';')[0], ext = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/aac': 'aac' }[type] || 'webm';
+          const path = `${uid}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+          const up = await sb.storage.from('voice').upload(path, blob, { contentType: type === 'audio/x-m4a' ? 'audio/mp4' : type, upsert: false });
+          if (up.error) throw new Error('Não foi possível enviar o áudio. Tente de novo.');
+          return ok(await sb.rpc('chat_send_audio', { p_conv: id, p_path: path, p_ms: Math.round(ms) }));
+        },
+        audioUrl: (() => { const cache = new Map(); return async (path) => {
+          const c = cache.get(path); if (c && c.until > Date.now()) return c.url;
+          const r = await sb.storage.from('voice').createSignedUrl(path, 3600); if (r.error) throw new Error('Não foi possível tocar o áudio.');
+          cache.set(path, { url: r.data.signedUrl, until: Date.now() + 3300 * 1000 }); return r.data.signedUrl;
+        }; })(),
         markRead: async (id) => ok(await sb.rpc('chat_mark_read', { p_conv: id })),
         startDm: async (other) => ok(await sb.rpc('chat_start_dm', { p_other: other })),
         createGroup: async (name, members) => ok(await sb.rpc('chat_create_group', { p_name: name, p_members: members })),
