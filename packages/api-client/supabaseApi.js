@@ -160,8 +160,9 @@ export async function connectSupabase(url, key, wait = 6000) {
     },
     npcs: null,
     async npcList() {
-      if (!this.npcs) { try { this.npcs = new Map((ok(await sb.rpc('npc_list')) || []).map(n => [n.id, n])); } catch (e) { this.npcs = new Map(); } }
-      return this.npcs;
+      // só guarda a lista quando ela veio de verdade: uma falha no começo (conexão ainda abrindo) não pode deixar a cidade sem moradores
+      if (this.npcs && this.npcs.size) return this.npcs;
+      try { const m = new Map((ok(await sb.rpc('npc_list')) || []).map(n => [n.id, n])); if (m.size) this.npcs = m; return m; } catch (e) { return new Map(); }
     },
     async npcFresh() { this.npcs = null; return this.npcList(); },
     terminalSay(text) { return this.npcSay(null, null, { mode: 'terminal', text }); },

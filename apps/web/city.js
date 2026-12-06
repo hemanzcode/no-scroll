@@ -100,6 +100,30 @@ export class City {
     if (mine) this.player = this.spawn(mine, true, r);
     else { this.player = this.spawn({ id: 'visitante', username: 'visitante', display_name: 'Você', avatar: {} }, true, r); }
     this.updateOnline();
+    if (!this.npcs.size && this.api.live) this.retryNpcs(0);
+  }
+  // Se a lista de moradores de IA não veio na primeira tentativa, tenta de novo e coloca eles na cidade sem precisar sair e entrar
+  retryNpcs(n) {
+    const waits = [2500, 6000, 12000, 25000, 45000];
+    if (n >= waits.length) return;
+    this.npcRetry = setTimeout(async () => {
+      if (!this.el) return;
+      await this.refreshNpcLines(); // quando a lista chega, refreshNpcLines já coloca os moradores na cidade
+      if (!this.npcs || !this.npcs.size) this.retryNpcs(n + 1);
+    }, waits[n]);
+  }
+  async adoptNpcs() {
+    if (!this.el || !this.npcs || !this.npcs.size) return;
+    const r = rng(7);
+    for (const w of this.walkers) if (!w.mine && !w.ai && this.npcs.has(w.id)) { this.scene.remove(w.g); this.walkers.splice(this.walkers.indexOf(w), 1); this.byId.delete(w.id); }
+    const missing = [...this.npcs.keys()].filter(id => !this.byId.has(id));
+    if (!missing.length) return;
+    let people = [];
+    try { people = await this.api.cityPeople(this.mobile ? 36 : 70); } catch (e) { return; }
+    if (!this.el) return;
+    for (const p of people) if (missing.includes(p.id) && !this.byId.has(p.id)) this.spawn(p, false, r);
+    for (const w of this.walkers) if (w.ai) w.route = this.buildRoute(w.id);
+    this.updateOnline();
   }
   spawn(p, mine, r) {
     const cfg = hasAvatar(p.avatar) ? normalize(p.avatar) : randomAvatar(p.id);
@@ -368,7 +392,7 @@ export class City {
     w.bubbleSp = bubbleSprite(line); w.bubbleSp.position.y = w.label.position.y + 0.85; w.g.add(w.bubbleSp);
     w.bubbleUntil = now + 7000; w.bubbleNext = now + 150000;
   }
-  async refreshNpcLines() { try { if (this.api.npcFresh) this.npcs = await this.api.npcFresh(); } catch (e) {} }
+  async refreshNpcLines() { try { if (this.api.npcFresh) { const m = await this.api.npcFresh(); if (m && m.size) { const had = this.npcs && this.npcs.size; this.npcs = m; if (!had) this.adoptNpcs(); } } } catch (e) {} }
   // ---------- onde você parou ----------
   async loadPos(id) {
     if (!id || id === 'visitante') return null;
@@ -690,7 +714,7 @@ export class City {
   }
   resize() { const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); if (this.composer) { this.composer.setSize(w, h); this.composer.setPixelRatio(this.renderer.getPixelRatio()); } }
   close() {
-    this.savePos(true); cancelAnimationFrame(this.raf); clearInterval(this.buildPoll); clearInterval(this.screenPoll); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKey); removeEventListener('blur', this.onBlur);
+    this.savePos(true); clearTimeout(this.npcRetry); cancelAnimationFrame(this.raf); clearInterval(this.buildPoll); clearInterval(this.screenPoll); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKey); removeEventListener('blur', this.onBlur);
     try { this.ch && this.ch.unsubscribe(); } catch (e) {}
     this.ro.disconnect(); this.renderer.dispose(); this.el.remove(); this.el = null; this.onClose && this.onClose();
   }
