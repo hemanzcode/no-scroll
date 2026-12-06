@@ -355,19 +355,22 @@ function openPublish() {
 $('btn-publish').onclick = openPublish;
 
 /* ---------- perfil e cidade ---------- */
-function openScreen(kind, arg) {
+function openScreen(kind, arg, opts = {}) {
   if (ui.screen) return;
   if (kind === 'chat' && needAccount('Crie sua conta para conversar e criar grupos.')) return;
   stopPlayer(); closeFull(); cancelLink(); persist();
   const from = ui.home ? 'home' : 'hud';
   $('home').hidden = true; $('hud').hidden = true; $('space').style.visibility = 'hidden';
-  const back = () => { ui.screen = null; $('space').style.visibility = ''; if (from === 'home') { $('home').hidden = false; } else $('hud').hidden = false; refreshHome(); };
+  // aberto de dentro da cidade (conversar com alguém, editar avatar): o voltar leva de volta para a cidade
+  const toCity = opts.returnTo === 'city';
+  const back = () => { ui.screen = null; $('space').style.visibility = ''; if (from === 'home') { $('home').hidden = false; } else $('hud').hidden = false; refreshHome(); if (toCity) setTimeout(() => openScreen('city'), 0); };
+  const backLabel = toCity ? '← Voltar à cidade' : null;
   if (kind === 'profile') {
-    ui.screen = new ProfileScreen({ api, toast, auth, onClose: back, onSaved: () => { space.redrawAll(); refreshHome(); } });
+    ui.screen = new ProfileScreen({ api, toast, auth, backLabel, onClose: back, onSaved: () => { space.redrawAll(); refreshHome(); } });
   } else if (kind === 'chat') {
-    ui.screen = new ChatScreen({ api, toast, mobile, onClose: back, onUnread: setUnread });
+    ui.screen = new ChatScreen({ api, toast, mobile, backLabel, onClose: back, onUnread: setUnread });
   } else {
-    ui.screen = new City({ api, me: api.me, toast, mobile, onClose: back, onEditAvatar: () => setTimeout(() => openScreen('profile'), 0), onMessage: (id) => setTimeout(() => openScreen('chat', id), 0) });
+    ui.screen = new City({ api, me: api.me, toast, mobile, onClose: back, onEditAvatar: () => setTimeout(() => openScreen('profile', undefined, { returnTo: 'city' }), 0), onMessage: (id) => setTimeout(() => openScreen('chat', id, { returnTo: 'city' }), 0) });
   }
   ui.screen.open(arg);
 }

@@ -15,11 +15,11 @@ const swatches = (key, list, value, custom = true) => `<div class="swatches" dat
 const slider = (key, label, value, lo, hi) => `<label class="slider"><span>${label}<small>${lo}</small><small>${hi}</small></span><input type="range" min="0" max="100" step="1" data-key="${key}" value="${Math.round(value * 100)}"></label>`;
 
 export class ProfileScreen {
-  constructor({ api, toast, auth, onClose, onSaved }) { this.api = api; this.auth = auth; this.toast = toast; this.onClose = onClose; this.onSaved = onSaved; }
+  constructor({ api, toast, auth, onClose, onSaved, backLabel }) { this.backLabel = backLabel; this.api = api; this.auth = auth; this.toast = toast; this.onClose = onClose; this.onSaved = onSaved; }
 
   async open() {
     const el = this.el = document.createElement('section'); el.className = 'screen profile'; el.setAttribute('aria-label', 'Perfil');
-    el.innerHTML = `<header class="scr-top"><button class="btn" data-act="back">← Voltar ao universo</button><h2>Seu perfil</h2><button class="btn pri" data-act="save" disabled>Salvar</button></header>
+    el.innerHTML = `<header class="scr-top"><button class="btn" data-act="back">${this.backLabel || '← Voltar ao universo'}</button><h2>Seu perfil</h2><button class="btn pri" data-act="save" disabled>Salvar</button></header>
       <div class="prof-grid"><div class="stage-wrap"><canvas aria-label="Seu avatar em 3D. Arraste para girar."></canvas>
         <div class="stage-tools"><button class="btn" data-act="focus" aria-pressed="false">Ver rosto</button><button class="btn" data-act="random">Aleatório</button></div>
         <div class="nameplate"><i class="mini-photo" hidden></i><b id="pf-name"></b><span id="pf-user"></span></div></div>

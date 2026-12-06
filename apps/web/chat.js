@@ -8,11 +8,11 @@ export function face(p, size = 40) {
 }
 
 export class ChatScreen {
-  constructor({ api, toast, onClose, onUnread, mobile }) { this.api = api; this.toast = toast; this.onClose = onClose; this.onUnread = onUnread; this.mobile = mobile; this.list = []; this.cur = null; this.msgs = []; }
+  constructor({ api, toast, onClose, onUnread, mobile, backLabel }) { this.backLabel = backLabel; this.api = api; this.toast = toast; this.onClose = onClose; this.onUnread = onUnread; this.mobile = mobile; this.list = []; this.cur = null; this.msgs = []; }
 
   async open(startWith) {
     const el = this.el = document.createElement('section'); el.className = 'screen chat'; el.setAttribute('aria-label', 'Mensagens');
-    el.innerHTML = `<header class="scr-top"><button class="btn" data-act="back">← Voltar ao universo</button><h2>Mensagens</h2></header>
+    el.innerHTML = `<header class="scr-top"><button class="btn" data-act="back">${this.backLabel || '← Voltar ao universo'}</button><h2>Mensagens</h2></header>
       <div class="chat-grid"><aside class="clist"><div class="clist-acts"><button class="btn pri" data-act="new-dm">Nova conversa</button><button class="btn" data-act="new-group">Novo grupo</button></div><ul id="ch-list" aria-label="Conversas"></ul></aside>
       <section class="thread" id="ch-thread"><div class="empty"><p>Escolha uma conversa ou comece uma nova.</p><p class="sub">As mensagens são privadas: só quem participa da conversa consegue ler.</p></div></section></div>
       <div class="pf-dialog" id="ch-dialog" hidden></div>`;
