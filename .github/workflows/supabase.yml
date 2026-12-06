@@ -1,0 +1,92 @@
+# Aplica no Supabase o que mudou no repositório, sem precisar do painel nem do computador de ninguém:
+# - migrações novas em backend/migrations (cada arquivo roda uma vez só, registrado em public._deploy_migrations)
+# - funções alteradas em backend/functions (publicadas com verificação de JWT desligada, como hoje)
+# Precisa de um único segredo no repositório: SUPABASE_ACCESS_TOKEN (token pessoal do Supabase).
+name: Supabase
+
+on:
+  push:
+    branches: [main]
+    paths: ['backend/migrations/**', 'backend/functions/**', '.github/workflows/supabase.yml']
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: 'Publicar todas as funções (sim/não)'
+        default: 'não'
+
+concurrency: { group: supabase-deploy, cancel-in-progress: false }
+
+env:
+  PROJECT_REF: lvnwsuwiemengtggujez
+  BASELINE: '0020'   # migrações até esta já foram aplicadas à mão pelo painel
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 2 }
+
+      - name: Conferir o segredo
+        id: token
+        env: { SUPABASE_ACCESS_TOKEN: '${{ secrets.SUPABASE_ACCESS_TOKEN }}' }
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::warning::Falta o segredo SUPABASE_ACCESS_TOKEN no repositório; nada foi aplicado."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Migrações novas
+        if: steps.token.outputs.ok == 'true'
+        env: { SUPABASE_ACCESS_TOKEN: '${{ secrets.SUPABASE_ACCESS_TOKEN }}' }
+        run: |
+          set -euo pipefail; export LC_ALL=C
+          q() { # roda SQL pela API de gerenciamento do Supabase; falha se o banco devolver erro
+            body=$(jq -n --arg s "$1" '{query: $s}')
+            res=$(curl -sS -w '\n%{http_code}' -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data "$body")
+            code=$(echo "$res" | tail -n1); out=$(echo "$res" | sed '$d')
+            if [ "$code" -ge 300 ]; then echo "Erro $code: $out" >&2; return 1; fi
+            echo "$out"
+          }
+          q "create table if not exists public._deploy_migrations (name text primary key, applied_at timestamptz not null default now());
+             alter table public._deploy_migrations enable row level security;" > /dev/null
+          applied=$(q "select coalesce(json_agg(name), '[]'::json) as n from public._deploy_migrations" | jq -r '.[0].n[]?')
+          if [ -z "$applied" ]; then
+            echo "Primeira vez: registrando as migrações até $BASELINE como já aplicadas."
+            for f in backend/migrations/*.sql; do n=$(basename "$f"); if [[ "$n" < "${BASELINE}_~" ]]; then q "insert into public._deploy_migrations (name) values ('$n') on conflict do nothing" > /dev/null; fi; done
+            applied=$(q "select coalesce(json_agg(name), '[]'::json) as n from public._deploy_migrations" | jq -r '.[0].n[]?')
+          fi
+          ran=0
+          for f in backend/migrations/*.sql; do
+            n=$(basename "$f")
+            if echo "$applied" | grep -qx "$n"; then continue; fi
+            echo "::group::Aplicando $n"
+            q "$(cat "$f")"
+            q "insert into public._deploy_migrations (name) values ('$n') on conflict do nothing" > /dev/null
+            echo "::endgroup::"; ran=$((ran+1))
+          done
+          echo "Migrações aplicadas agora: $ran"
+
+      - uses: supabase/setup-cli@v1
+        if: steps.token.outputs.ok == 'true'
+        with: { version: latest }
+
+      - name: Funções alteradas
+        if: steps.token.outputs.ok == 'true'
+        env: { SUPABASE_ACCESS_TOKEN: '${{ secrets.SUPABASE_ACCESS_TOKEN }}' }
+        run: |
+          set -euo pipefail
+          mkdir -p supabase/functions && cp -r backend/functions/* supabase/functions/
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.functions }}" = "sim" ]; then
+            list=$(ls backend/functions)
+          else
+            list=$(git diff --name-only HEAD~1 HEAD -- backend/functions | cut -d/ -f3 | sort -u || true)
+          fi
+          for fn in $list; do
+            [ -d "backend/functions/$fn" ] || continue
+            echo "Publicando função $fn"
+            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt
+          done
