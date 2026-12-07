@@ -7,6 +7,9 @@ export function face(p, size = 40) {
     : `<span class="cav" style="width:${size}px;height:${size}px;background:hsl(${p.hue ?? 210} 45% 32%)">${esc((p.display_name || '?')[0])}</span>`;
 }
 
+const PLAY = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>';
+const PAUSE = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.4" fill="currentColor"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.4" fill="currentColor"/></svg>';
+
 export class ChatScreen {
   constructor({ api, toast, onClose, onUnread, mobile, backLabel }) { this.backLabel = backLabel; this.api = api; this.toast = toast; this.onClose = onClose; this.onUnread = onUnread; this.mobile = mobile; this.list = []; this.cur = null; this.msgs = []; }
 
@@ -81,7 +84,10 @@ export class ChatScreen {
   canVoice() { return !!(this.api.chat.sendAudio && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder); }
   voiceHtml(m) {
     const s = Math.max(1, Math.round((m.audio_ms || 0) / 1000)), dur = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    return `<div class="voice" data-voice="${esc(m.id)}"><button type="button" class="btn vplay" data-act="vplay" data-id="${esc(m.id)}" aria-label="Tocar mensagem de voz" ${m.pending ? 'disabled' : ''}>▶</button><span class="vbar"><i></i></span><small>${m.pending ? 'enviando…' : dur}</small></div>`;
+    // ondas fixas por mensagem (a mesma forma sempre que ela aparece)
+    let h = 2166136261; for (const ch of String(m.audio_path || m.id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    const bars = Array.from({ length: 28 }, (_, i) => { h = Math.imul(h ^ (h >>> 13), 1274126177); const v = ((h >>> 0) % 1000) / 1000; return Math.round(22 + 78 * Math.abs(Math.sin(i * 0.55 + v * 2.2)) * (0.55 + v * 0.45)); });
+    return `<div class="voice" data-voice="${esc(m.id)}"><button type="button" class="vplay" data-act="vplay" data-id="${esc(m.id)}" aria-label="Tocar mensagem de voz" ${m.pending ? 'disabled' : ''}>${PLAY}</button><span class="vwave">${bars.map(b => `<i style="height:${b}%"></i>`).join('')}</span><small>${m.pending ? 'enviando…' : dur}</small></div>`;
   }
   async playVoice(id, btn) {
     const m = this.msgs.find(x => String(x.id) === String(id)); if (!m || !m.audio_path) return;
@@ -91,9 +97,9 @@ export class ChatScreen {
       const url = m.localUrl || await this.api.chat.audioUrl(m.audio_path);
       const a = new Audio(url); this.vAudio = a; this.vId = id;
       const box = () => this.el && this.el.querySelector(`[data-voice="${CSS.escape(String(id))}"]`);
-      const sync = () => { const b = box(); if (!b) return; b.querySelector('.vplay').textContent = a.paused ? '▶' : '❚❚'; const d = a.duration && isFinite(a.duration) ? a.duration : (m.audio_ms || 1000) / 1000; b.querySelector('.vbar i').style.width = Math.min(100, a.currentTime / d * 100) + '%'; };
+      const sync = () => { const b = box(); if (!b) return; const btn = b.querySelector('.vplay'); btn.innerHTML = a.paused ? PLAY : PAUSE; btn.setAttribute('aria-label', a.paused ? 'Tocar mensagem de voz' : 'Pausar'); const d = a.duration && isFinite(a.duration) ? a.duration : (m.audio_ms || 1000) / 1000, bars = b.querySelectorAll('.vwave i'), on = Math.round(Math.min(1, a.currentTime / d) * bars.length); bars.forEach((x, i) => x.classList.toggle('on', i < on)); };
       for (const ev of ['play', 'pause', 'timeupdate']) a.addEventListener(ev, sync);
-      a.addEventListener('ended', () => { a.currentTime = 0; sync(); const b = box(); if (b) b.querySelector('.vbar i').style.width = '0%'; });
+      a.addEventListener('ended', () => { a.currentTime = 0; sync(); const b = box(); if (b) b.querySelectorAll('.vwave i').forEach(x => x.classList.remove('on')); });
       await a.play();
     } catch (e) { this.toast(e.message && !/play\(\)/.test(e.message) ? e.message : 'Não foi possível tocar este áudio neste aparelho.'); }
   }

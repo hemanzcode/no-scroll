@@ -404,9 +404,14 @@ button.person:hover{background:rgba(255,255,255,.05)}
 .recbar{display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid rgba(255,255,255,.08)}.recbar[hidden]{display:none}
 .recbar .dot{width:10px;height:10px;border-radius:50%;background:#ff4d4d;animation:recblink 1s infinite}.recbar .sub{flex:1;font-size:12px;opacity:.7}
 @keyframes recblink{50%{opacity:.25}}
-.voice{display:flex;align-items:center;gap:8px;min-width:180px}.voice .vplay{width:34px;height:34px;padding:0;border-radius:50%;flex:none}
-.voice .vbar{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden}.voice .vbar i{display:block;height:100%;width:0;background:currentColor;opacity:.8}
-.voice small{font-size:11px;opacity:.75;min-width:30px}
+.voice{display:flex;align-items:center;gap:10px;min-width:200px;padding:2px 0}
+.voice .vplay{width:36px;height:36px;border-radius:50%;border:0;flex:none;display:grid;place-items:center;cursor:pointer;background:var(--t-audio);color:#120c24;box-shadow:0 2px 10px rgba(183,156,255,.35);transition:transform .12s}
+.voice .vplay:active{transform:scale(.92)}.voice .vplay:disabled{opacity:.5;cursor:default}.voice .vplay svg{margin-left:1px}
+.msg.mine .voice .vplay{background:var(--signal);color:#1a1208;box-shadow:0 2px 10px rgba(255,196,119,.3)}
+.voice .vwave{flex:1;display:flex;align-items:center;gap:2px;height:26px}
+.voice .vwave i{flex:1;min-width:2px;border-radius:2px;background:rgba(233,237,247,.28);transition:background .15s}
+.voice .vwave i.on{background:var(--t-audio)}.msg.mine .voice .vwave i.on{background:var(--signal)}
+.voice small{font-size:11px;color:var(--mute);min-width:30px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
