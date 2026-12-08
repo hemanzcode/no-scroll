@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 2 }
+        with: { fetch-depth: 0 }
 
       - name: Conferir o segredo
         id: token
@@ -83,7 +83,8 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.functions }}" = "sim" ]; then
             list=$(ls backend/functions)
           else
-            list=$(git diff --name-only HEAD~1 HEAD -- backend/functions | cut -d/ -f3 | sort -u || true)
+            base="${{ github.event.before }}"; git cat-file -e "$base" 2>/dev/null || base=HEAD~1
+            list=$(git diff --name-only "$base" HEAD -- backend/functions | cut -d/ -f3 | sort -u || true)
           fi
           for fn in $list; do
             [ -d "backend/functions/$fn" ] || continue

@@ -304,6 +304,32 @@ export async function connectSupabase(url, key, wait = 6000) {
         subscribe(f) { listeners.add(f); ensure(); return () => listeners.delete(f); },
       };
     })() : null,
+    // arquivos compartilhados (caixa de passagem com validade)
+    files: me ? {
+      list: async () => ok(await sb.rpc('files_list')) || [],
+      get: async (id) => ok(await sb.rpc('files_get', { p_id: id })),
+      usage: async () => ok(await sb.rpc('files_usage')),
+      queue: async () => ok(await sb.rpc('files_queue_status')) || [],
+      cancelQueue: async (id) => ok(await sb.rpc('files_queue_cancel', { p_id: id })),
+      remove: async (id) => ok(await sb.rpc('files_remove', { p_id: id })),
+      report: async (id) => ok(await sb.rpc('files_report', { p_id: id })),
+      // reserva espaço, sobe e registra; se a rede estiver cheia devolve { queued, position }
+      async send(file, { scope = 'pessoas', people = [], conv = null, onProgress } = {}) {
+        const r = ok(await sb.rpc('files_prepare', { p_name: file.name, p_size: file.size }));
+        if (r.queued) return r;
+        onProgress && onProgress(0.05);
+        const up = await sb.storage.from('files').upload(r.path, file, { contentType: file.type || 'application/octet-stream', upsert: false });
+        if (up.error) throw new Error(/size|large|exceed/i.test(up.error.message) ? 'O arquivo passa de 50 MB.' : 'O envio falhou. Tente de novo.');
+        onProgress && onProgress(1);
+        return ok(await sb.rpc('files_commit', { p_path: r.path, p_name: file.name, p_mime: file.type || '', p_scope: scope, p_people: people, p_conv: conv }));
+      },
+      async download(id) {
+        const r = ok(await sb.rpc('files_download', { p_id: id }));
+        const u = await sb.storage.from('files').createSignedUrl(r.path, 600, { download: r.name });
+        if (u.error) throw new Error('Não foi possível gerar o link. Tente de novo.');
+        return u.data.signedUrl;
+      },
+    } : null,
     async saveSession(snap) { if (me) await sb.from('exploration_sessions').upsert({ profile_id: me, scope: snap.scope, current_node_id: snap.selected, context_snapshot: snap, updated_at: new Date().toISOString() }, { onConflict: 'profile_id' }); },
     async loadSession() { if (!me) return null; const r = await sb.from('exploration_sessions').select('context_snapshot').maybeSingle(); return r.data ? r.data.context_snapshot : null; },
   };

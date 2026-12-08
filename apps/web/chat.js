@@ -1,4 +1,5 @@
 // Mensagens: conversas privadas (1 a 1) e grupos, em tempo real.
+import { fileIcon, fmtSize, fmtLeft, DL_ICON } from './files.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtTime = (d) => { const t = new Date(d), now = new Date(); return t.toDateString() === now.toDateString() ? t.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : t.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }); };
 export function face(p, size = 40) {
@@ -24,6 +25,12 @@ export class ChatScreen {
     el.addEventListener('keydown', (e) => this.key(e));
     el.addEventListener('input', (e) => { if (e.target.id === 'ch-search') this.searchPeople(e.target.value); });
     el.addEventListener('submit', (e) => { e.preventDefault(); if (e.target.id === 'ch-form') this.send(); if (e.target.id === 'ch-dlg-form') this.confirmDialog(); });
+    el.addEventListener('change', (e) => { if (e.target.id === 'ch-file' && e.target.files.length) { this.sendFiles([...e.target.files]); e.target.value = ''; } });
+    // arrastar arquivo para dentro da conversa (computador)
+    el.addEventListener('dragover', (e) => { if (this.cur && this.api.files && [...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); el.classList.add('drop-over'); } });
+    el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop-over'); });
+    el.addEventListener('drop', (e) => { el.classList.remove('drop-over'); const f = [...(e.dataTransfer?.files || [])]; if (f.length && this.cur && this.api.files) { e.preventDefault(); this.sendFiles(f); } });
+    el.addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length && this.cur && this.api.files) { e.preventDefault(); this.sendFiles(f); } });
     if (!this.api.chat) { el.querySelector('#ch-list').innerHTML = '<li class="sub pad">As mensagens funcionam na versão conectada ao banco.</li>'; return; }
     await this.loadList();
     this.unsub = this.api.chat.subscribe((m) => this.incoming(m));
@@ -59,7 +66,7 @@ export class ChatScreen {
     th.innerHTML = `<header class="thead"><button class="btn icon-back" data-act="list" aria-label="Voltar às conversas">←</button>${this.pic(c, 36)}<span class="cmeta"><b>${esc(this.title(c))}</b><small>${c.kind === 'grupo' ? `${c.member_count} participantes` : (o => '@' + esc(o.username || '') + (o.is_agent ? ' · agente de IA' : ''))((c.members || []).find(m => m.id !== this.meId()) || {})}</small></span>
         <span class="tacts">${c.kind === 'grupo' ? `<button class="btn" data-act="members">Participantes</button>${admin ? '<button class="btn" data-act="add">Adicionar</button><button class="btn" data-act="rename">Renomear</button>' : ''}<button class="btn" data-act="leave">Sair do grupo</button>` : '<button class="btn" data-act="leave">Apagar da lista</button>'}</span></header>
       <ol class="msgs" id="ch-msgs" aria-live="polite"><li class="sub pad">Carregando…</li></ol>
-      <form class="composer" id="ch-form"><textarea id="ch-text" rows="1" maxlength="2000" placeholder="Escreva uma mensagem" aria-label="Mensagem"></textarea>${this.canVoice() ? '<button type="button" class="btn mic" data-act="mic" aria-label="Gravar mensagem de voz" title="Gravar mensagem de voz"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></button>' : ''}<button class="btn pri">Enviar</button></form>
+      <form class="composer" id="ch-form"><textarea id="ch-text" rows="1" maxlength="2000" placeholder="Escreva uma mensagem" aria-label="Mensagem"></textarea>${this.api.files ? '<input type="file" id="ch-file" multiple hidden><button type="button" class="btn mic" data-act="clip" aria-label="Enviar arquivo" title="Enviar arquivo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.1-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg></button>' : ''}${this.canVoice() ? '<button type="button" class="btn mic" data-act="mic" aria-label="Gravar mensagem de voz" title="Gravar mensagem de voz"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg></button>' : ''}<button class="btn pri">Enviar</button></form>
       <div class="recbar" id="ch-rec" hidden><span class="dot"></span><b id="ch-rec-t">0:00</b><span class="sub">Gravando… até 2 minutos</span><button type="button" class="btn" data-act="rec-cancel">Cancelar</button><button type="button" class="btn pri" data-act="rec-send">Enviar áudio</button></div>`;
     try { this.msgs = await this.api.chat.messages(id); } catch (e) { this.msgs = []; this.toast(e.message || 'Não foi possível carregar as mensagens.'); }
     if (this.cur !== c) return;
@@ -75,9 +82,43 @@ export class ChatScreen {
       if (!m.sender_id) { prev = null; return `<li class="sys">${esc(m.body)}</li>`; }
       const mine = m.sender_id === this.meId(), first = !prev || prev.sender_id !== m.sender_id || new Date(m.created_at) - new Date(prev.created_at) > 5 * 60000; prev = m;
       const who = this.member(m.sender_id);
-      return `<li class="msg ${mine ? 'mine' : ''} ${first ? 'first' : ''}">${!mine && group && first ? face(who, 28) : '<span class="cav-gap"></span>'}<div class="bubble">${!mine && group && first ? `<b>${esc(who ? who.display_name : 'Alguém')}</b>` : ''}${m.audio_path ? this.voiceHtml(m) : `<p>${esc(m.body)}</p>`}<time>${fmtTime(m.created_at)}</time></div></li>`;
+      return `<li class="msg ${mine ? 'mine' : ''} ${first ? 'first' : ''}">${!mine && group && first ? face(who, 28) : '<span class="cav-gap"></span>'}<div class="bubble">${!mine && group && first ? `<b>${esc(who ? who.display_name : 'Alguém')}</b>` : ''}${m.audio_path ? this.voiceHtml(m) : m.file_id ? this.fileHtml(m) : `<p>${esc(m.body)}</p>`}<time>${fmtTime(m.created_at)}</time></div></li>`;
     }).join('') : '<li class="sys">Nenhuma mensagem ainda. Mande a primeira.</li>';
     if (scroll) ol.scrollTop = ol.scrollHeight;
+  }
+
+  // ---------- arquivos no chat ----------
+  fileHtml(m) {
+    const f = (this.fileCache || (this.fileCache = new Map())).get(m.file_id);
+    if (f === undefined) { this.loadFile(m.file_id); return `<div class="fmsg" data-file="${esc(m.file_id)}"><p>${esc(m.body)}</p></div>`; }
+    if (!f) return `<div class="fmsg gone">${fileIcon(m.body.replace(/^📎\s*/, ''), '', 30)}<span class="fmeta"><b class="fname">${esc(m.body.replace(/^📎\s*/, ''))}</b><small>O link expirou. Peça para enviar de novo.</small></span></div>`;
+    return `<div class="fmsg" data-file="${esc(f.id)}">${fileIcon(f.name, f.mime, 34)}<span class="fmeta"><b class="fname" title="${esc(f.name)}">${esc(f.name)}</b><small>${fmtSize(f.size)}</small>
+      <small class="left" data-exp="${esc(f.expires_at)}">Faça o download antes de expirar o tempo em <b>${fmtLeft(f.expires_at)}</b></small></span><button type="button" class="btn pri dl" data-dlfile="${esc(f.id)}">Baixar ${DL_ICON}</button></div>`;
+  }
+  async loadFile(id) {
+    if (!this.api.files || this.fileLoading?.has(id)) return; (this.fileLoading || (this.fileLoading = new Set())).add(id);
+    let f = null; try { f = await this.api.files.get(id); } catch (e) {}
+    this.fileCache.set(id, f || null); this.fileLoading.delete(id);
+    if (this.el) this.renderMsgs(false);
+    if (!this.fileTick) this.fileTick = setInterval(() => { if (!this.el) return clearInterval(this.fileTick); for (const s2 of this.el.querySelectorAll('.fmsg [data-exp]')) { s2.querySelector('b').textContent = fmtLeft(s2.dataset.exp); if (new Date(s2.dataset.exp) <= Date.now()) { const k = s2.closest('[data-file]').dataset.file; this.fileCache.set(k, null); this.renderMsgs(false); } } }, 1000);
+  }
+  async sendFiles(files) {
+    const conv = this.cur; if (!conv || !this.api.files) return;
+    for (const f of files.slice(0, 3)) {
+      if (f.size > 52428800) { this.toast(`"${f.name}" passa de 50 MB, o limite por arquivo.`); continue; }
+      this.toast(`Enviando "${f.name}"…`);
+      try {
+        const r = await this.api.files.send(f, { scope: 'pessoas', conv: conv.id });
+        if (r && r.queued) this.toast(`A rede está cheia. "${f.name}" entrou na fila (posição ${r.position}). Abra a tela Arquivos para ele sair sozinho quando abrir espaço.`);
+        else { this.fileCache = this.fileCache || new Map(); this.fileCache.set(r.id, { ...r }); }
+      } catch (e) { this.toast(e.message || 'O envio falhou.'); }
+    }
+  }
+  async downloadFile(id) {
+    const f = this.fileCache?.get(id); if (!f) return;
+    if (/\.(exe|msi|bat|cmd|com|scr|ps1|vbs|js|jar|apk|dmg|pkg|sh|app|deb|rpm)$/i.test(f.name) && f.owner?.id !== this.meId() && !confirm(`"${f.name}" pode instalar ou rodar programas no seu aparelho. Só baixe se confiar em quem enviou. Baixar mesmo assim?`)) return;
+    try { const url = await this.api.files.download(id); const a = document.createElement('a'); a.href = url; a.download = f.name; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove(); }
+    catch (e) { this.toast(e.message || 'Não foi possível baixar.'); this.fileCache.set(id, null); this.renderMsgs(false); }
   }
 
   // ---------- mensagens de voz ----------
@@ -228,6 +269,8 @@ export class ChatScreen {
     else if (a === 'rename') this.dialog('rename');
     else if (a === 'members') this.dialog('members');
     else if (a === 'close-dlg') this.el.querySelector('#ch-dialog').hidden = true;
+    else if (a === 'clip') this.el.querySelector('#ch-file').click();
+    else if (t.dataset.dlfile) this.downloadFile(t.dataset.dlfile);
     else if (a === 'mic') this.startRec();
     else if (a === 'rec-cancel') this.stopRec(false);
     else if (a === 'rec-send') this.stopRec(true);

@@ -4,6 +4,7 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { ProfileScreen } from './profile.js';
 import { City } from './city.js';
 import { ChatScreen } from './chat.js';
+import { FilesScreen } from './files.js';
 import { createAuth } from './auth.js';
 import { openNpcChat } from './npcChat.js';
 import { GraphEngine } from '../../packages/graph-engine/engine.js';
@@ -358,6 +359,7 @@ $('btn-publish').onclick = openPublish;
 function openScreen(kind, arg, opts = {}) {
   if (ui.screen) return;
   if (kind === 'chat' && needAccount('Crie sua conta para conversar e criar grupos.')) return;
+  if (kind === 'files' && needAccount('Crie sua conta para enviar e receber arquivos.')) return;
   stopPlayer(); closeFull(); cancelLink(); persist();
   const from = ui.home ? 'home' : 'hud';
   $('home').hidden = true; $('hud').hidden = true; $('space').style.visibility = 'hidden';
@@ -369,6 +371,8 @@ function openScreen(kind, arg, opts = {}) {
     ui.screen = new ProfileScreen({ api, toast, auth, backLabel, onClose: back, onSaved: () => { space.redrawAll(); refreshHome(); } });
   } else if (kind === 'chat') {
     ui.screen = new ChatScreen({ api, toast, mobile, backLabel, onClose: back, onUnread: setUnread });
+  } else if (kind === 'files') {
+    ui.screen = new FilesScreen({ api, toast, mobile, backLabel, onClose: back });
   } else {
     ui.screen = new City({ api, me: api.me, toast, mobile, onClose: back, onEditAvatar: () => setTimeout(() => openScreen('profile', undefined, { returnTo: 'city' }), 0), onMessage: (id) => setTimeout(() => openScreen('chat', id, { returnTo: 'city' }), 0) });
   }
@@ -377,7 +381,7 @@ function openScreen(kind, arg, opts = {}) {
 let unread = 0;
 function setUnread(n) { unread = n; for (const b of document.querySelectorAll('.unread')) { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; } }
 function watchMessages() {
-  if (!api.chat || !api.member) { $('btn-chat').hidden = true; return; }
+  if (!api.chat || !api.member) { $('btn-chat').hidden = true; $('btn-files').hidden = true; return; }
   api.chat.list().then(l => setUnread(l.reduce((a, c) => a + (c.unread || 0), 0))).catch(() => {});
   api.chat.subscribe((m) => {
     if (m.sender_id === api.me || !m.sender_id) return;
@@ -390,6 +394,8 @@ $('btn-profile').onclick = () => openScreen('profile');
 $('btn-city').onclick = () => openScreen('city');
 $('btn-chat').onclick = () => openScreen('chat');
 $('door-chat').onclick = () => openScreen('chat');
+$('door-files').onclick = () => openScreen('files');
+$('btn-files').onclick = () => openScreen('files');
 $('door-city').onclick = () => openScreen('city');
 $('door-profile').onclick = () => openScreen('profile');
 $('door-auth').onclick = () => auth && auth.open('signin');
