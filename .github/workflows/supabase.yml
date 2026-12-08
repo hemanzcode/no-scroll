@@ -11,8 +11,8 @@ on:
   workflow_dispatch:
     inputs:
       functions:
-        description: 'Publicar todas as funções (sim/não)'
-        default: 'não'
+        description: 'Funções para publicar: "todas" ou nomes separados por espaço (vazio = nenhuma)'
+        default: ''
 
 concurrency: { group: supabase-deploy, cancel-in-progress: false }
 
@@ -80,8 +80,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p supabase/functions && cp -r backend/functions/* supabase/functions/
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.functions }}" = "sim" ]; then
-            list=$(ls backend/functions)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            list="${{ inputs.functions }}"; [ "$list" = "todas" ] && list=$(ls backend/functions)
           else
             base="${{ github.event.before }}"; git cat-file -e "$base" 2>/dev/null || base=HEAD~1
             list=$(git diff --name-only "$base" HEAD -- backend/functions | cut -d/ -f3 | sort -u || true)
@@ -89,5 +89,5 @@ jobs:
           for fn in $list; do
             [ -d "backend/functions/$fn" ] || continue
             echo "Publicando função $fn"
-            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt
+            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt --yes
           done
