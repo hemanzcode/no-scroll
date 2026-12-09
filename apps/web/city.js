@@ -157,8 +157,9 @@ export class City {
   buildRoute(id) {
     // praça (descanso) → esquina → passeio pelas ruas → volta pelo mesmo caminho → praça
     const rnd = mulberry32(hash32(id)), ids = [...(this.npcs ? this.npcs.keys() : [id])].sort(), k = Math.max(0, ids.indexOf(id));
-    const side = k % 2 ? -1 : 1, row = Math.floor(k / 2), ang = (-50 + row * 26) * Math.PI / 180, dd = 3.4 + (row % 2) * 0.9;
-    const home = new THREE.Vector3(side * Math.cos(ang) * dd, 0.19, Math.sin(ang) * dd);
+    // lugar de descanso: espalhados em volta da praça, em dois anéis, para caber qualquer número de moradores
+    const ang = (k / Math.max(1, ids.length)) * Math.PI * 2 + 0.3, dd = 3.4 + (k % 2) * 1.1;
+    const home = new THREE.Vector3(Math.cos(ang) * dd, 0.19, Math.sin(ang) * dd);
     const lane = (rnd() < 0.5 ? -1 : 1) * WALK_OFF, vel = 0.85 + rnd() * 0.35, pos0 = LINES.findIndex(v => v > 0);
     const nodePos = (n) => new THREE.Vector3(LINES[n[0]] + lane, 0.19, LINES[n[1]] + lane);
     let node = [pos0 - (home.x < 0 ? 1 : 0), pos0 - (home.z < 0 ? 1 : 0)], prev = null;
