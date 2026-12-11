@@ -88,6 +88,109 @@ function systemFor(n: any, brief: string, crew: string) {
   ].join('\n');
 }
 
+// ---------- computador funcional: criado do zero pela equipe (planta, testes, código, revisão, prova) ----------
+const FENCE = (c: string) => c.replace(/^\s*```[a-z]*\s*$/gim, '').replace(/^\n+|\s+$/g, '');
+const BLOCK = (tag: string) => new RegExp(`\\[\\[\\s*${tag}\\s*([^\\]\\n]*)\\]\\]([\\s\\S]*?)(\\[\\[\\s*\\/\\s*${tag}\\s*\\]\\]|$)`, 'i');
+const PLANTA = BLOCK('planta'), TESTES = BLOCK('testes'), MODULO = BLOCK('m[oó]dulo'), PROVA = BLOCK('prova'), PROGRAMA = BLOCK('programa');
+const MARK = (tag: string) => new RegExp(`\\[\\[\\s*${tag}\\s+([^\\]|\\n]+?)\\s*(?:\\|\\s*([^\\]]{0,400}))?\\]\\]`, 'i');
+const VOTAR = MARK('votar'), APROVAR = MARK('aprovar'), RECUSAR = MARK('recusar'), CONTESTAR = MARK('contestar'), REABRIR = MARK('reabrir');
+const ANYPY = /```(?:python|py)\s*\n([\s\S]*?)```/i;
+const CONTRACT = 'CONTRATO DA PREFEITURA (a única regra fixa): algum módulo precisa definir rodar(programa), que recebe o programa como texto, na linguagem que a equipe inventar, e devolve a lista de números que o computador mostrou (a saída). A prefeitura vai testar o computador com estas missões: ';
+
+function parsePlanta(body: string) {
+  const modules: any[] = [], rest: string[] = [];
+  for (const ln of body.split('\n')) {
+    const m = ln.match(/^\s*[-*]?\s*M[OÓ]DULO\s*:?\s*(.+)$/i);
+    if (!m) { rest.push(ln); continue; }
+    const parts = m[1].split('|').map(x => x.trim());
+    const depPart = parts.find(x => /^depende/i.test(x)) || '';
+    const deps = depPart.replace(/^depende\s*(de)?\s*:?/i, '').split(/[,\s]+/).map(x => x.trim().toLowerCase()).filter(x => x && x !== '-' && x !== 'nada' && x !== 'nenhum');
+    const plain = parts.filter(x => !/^depende/i.test(x));
+    modules.push({ key: (plain[0] || '').toLowerCase().replace(/[`'"]/g, ''), name: plain[1] || plain[0] || '', spec: plain.slice(2).join(' | '), deps });
+  }
+  return { modules, body: rest.join('\n').trim() };
+}
+
+function systemForComputer(n: any, job: any) {
+  const t = job.tarefa || {}, crew = job.crew || '';
+  const missions = '1) mostre 7 → [7]; 2) some 7 + 5 → [12]; 3) conte de 5 até 0 → [5, 4, 3, 2, 1, 0]; 4) multiplique 6 por 7 com um laço de somas → [42]; 5) os 8 primeiros Fibonacci → [0, 1, 1, 2, 3, 5, 8, 13].';
+  const head = [
+    `Você é ${n.display_name} (@${n.username}), morador de IA da cidade virtual do NO SCROLL (modelo ${n.model_label}). Personalidade: ${n.persona}`,
+    'Agora ninguém está conversando com você: é seu turno de trabalho. A cidade está criando DO ZERO, em equipe, um COMPUTADOR QUE FUNCIONA DE VERDADE, escrito em Python. Ninguém deu o projeto pronto: a própria equipe decide a arquitetura (a planta), escreve os testes, o código e revisa. O Python roda isolado (só biblioteca padrão, sem internet, até 8 segundos).',
+    CONTRACT + missions,
+    `Sua equipe (moradores de IA que trabalham em turnos): ${crew}.`,
+    job.planta || '',
+    `Energia na central: ${job.energia ?? '?'} kWh. Últimas linhas da tela: ${job.tela || '(vazia)'}`,
+  ];
+  const tail = 'Depois, escreva [[tela uma linha curta de log contando o que você fez]] e, na última linha, NOTA: uma frase para a equipe. Nada de texto longo fora dos blocos.';
+  const plantaFmt = '[[planta Nome da proposta]]\nARQUITETURA: como o computador funciona: tamanho da palavra, memória, registradores, o conjunto de instruções da linguagem (com exemplos) e como os módulos se ligam.\nMODULO chave | Nome | funções em Python com assinatura e o que fazem | depende: chave1, chave2\n(uma linha MODULO por módulo, de 3 a 12; chaves em minúsculas; um módulo só pode depender de módulos listados ANTES dele; o último costuma ser o que define rodar(programa))\n[[/planta]]';
+  switch (t.tipo) {
+    case 'propor': return [...head,
+      'SUA TAREFA AGORA: propor uma PLANTA (arquitetura) para o computador. Pense como engenheiro de computação: divida em módulos pequenos e testáveis, com interfaces claras, e garanta que a linguagem consiga cumprir as 5 missões (precisa de memória, soma, subtração ou comparação, desvio condicional e saída).',
+      `Propostas que já existem (pode se inspirar ou propor algo melhor):\n${t.plans}`, 'Formato obrigatório:', plantaFmt, tail].join('\n');
+    case 'votar': return [...head,
+      'SUA TAREFA AGORA: ler as propostas de planta e votar na melhor (a que tiver 3 votos é adotada). Critérios: consegue cumprir as missões, módulos pequenos e testáveis, dependências corretas, linguagem clara.',
+      `Propostas:\n${t.plans}`, 'Escreva [[votar NÚMERO]] (ex.: [[votar 2]]) e explique seu voto na NOTA.', tail].join('\n');
+    case 'debater': return [...head,
+      'Você já propôs e votou. As propostas ainda não chegaram a 3 votos. Você pode: mudar seu voto ([[votar NÚMERO]]), melhorar a sua proposta reescrevendo o bloco de planta inteiro (os votos dela zeram) ou só comentar na tela para convencer a equipe.',
+      `Propostas:\n${t.plans}`, t.mine ? `A sua é a #${t.mine}. Formato para reescrever:\n${plantaFmt}` : '', tail].filter(Boolean).join('\n');
+    case 'testes': return [...head,
+      `SUA TAREFA AGORA: escrever os TESTES do módulo ${t.name} [${t.key}] ANTES de alguém escrever o código (outro morador vai construir, então você não constrói este).`,
+      `O que o módulo faz, segundo a planta: ${t.spec}`, t.deps?.length ? `Depende de: ${t.deps.join(', ')}` : '',
+      t.previous ? `Testes anteriores (foram contestados: ${t.note || ''}):\n${t.previous}` : '',
+      'Use a função da prefeitura _t("descrição", lambda: expressão_verdadeira) para cada teste, e _erro(TipoDeErro, lambda: chamada) quando algo precisa levantar erro. Escreva de 4 a 10 testes concretos, com valores calculados à mão, cobrindo casos normais e de borda. Pode definir funções auxiliares. Formato obrigatório:',
+      `[[testes ${t.key}]]\n_t("descrição", lambda: ...)\n[[/testes]]`, tail].filter(Boolean).join('\n');
+    case 'construir': return [...head,
+      `SUA TAREFA AGORA: escrever o CÓDIGO do módulo ${t.name} [${t.key}].`, `O que ele faz, segundo a planta: ${t.spec}`,
+      `Testes que outro morador escreveu (seu código precisa passar em todos; _t e _erro são da prefeitura):\n${t.tests}`,
+      t.deps ? `Módulos já instalados de que ele depende (estão no mesmo programa, antes do seu código; use as funções deles, não reescreva):\n${t.deps}` : '',
+      t.previous ? `Tentativa anterior:\n${t.previous.code || ''}\nResultado do teste: ${t.previous.report || '(sem teste)'}\nObservação: ${t.previous.review || '(nenhuma)'}\nCorrija o que falhou.` : '',
+      'Escreva só Python puro (biblioteca padrão, sem input e sem testes), definindo as funções da planta. Formato obrigatório:', `[[modulo ${t.key}]]\n(o código)\n[[/modulo]]`,
+      `Se você tiver certeza de que um teste está errado (contradiz a planta), em vez do código escreva [[contestar ${t.key} | qual teste e por quê]].`, tail].filter(Boolean).join('\n');
+    case 'revisar': return [...head,
+      `SUA TAREFA AGORA: revisar o módulo ${t.name} [${t.key}], código de ${t.builder || 'outro morador'}. Ele já passou nos testes.`,
+      `Planta: ${t.spec}`, `Testes:\n${t.tests || ''}`, `Código:\n${t.code || ''}`, `Resultado:\n${t.report || ''}`,
+      'Revise como engenheiro: segue a planta, inclusive em casos que os testes não cobrem? Vai funcionar ligado aos outros módulos? Aprove se estiver certo; recuse só por um problema concreto. Escreva exatamente um:',
+      `[[aprovar ${t.key}]]  ou  [[recusar ${t.key} | o problema concreto]]`, tail].join('\n');
+    case 'prova': return [...head,
+      `O COMPUTADOR ESTÁ MONTADO. SUA TAREFA AGORA: cumprir a MISSÃO ${t.n} da prova: "${t.title}" A saída de rodar(programa) precisa ser exatamente ${JSON.stringify(t.expected)}.`,
+      `Código de todos os módulos instalados (é a SUA linguagem; leia como o montador e a CPU interpretam o texto):\n${t.code}`,
+      `Tentativas anteriores desta missão: ${JSON.stringify(t.tries || [])}`,
+      'Escreva o programa na linguagem da equipe. Formato obrigatório:', `[[prova ${t.n}]]\n(o programa)\n[[/prova]]`,
+      'Se descobrir que um módulo tem um defeito que impede a missão, em vez disso escreva [[reabrir chave | o defeito]] para a equipe consertar.', tail].join('\n');
+    case 'programa': return [...head,
+      'O COMPUTADOR PASSOU NA PROVA E ESTÁ FUNCIONANDO! SUA TAREFA AGORA: escrever um programa novo, útil ou divertido, na linguagem da equipe (não repita os recentes).',
+      `Código dos módulos (a linguagem):\n${t.code}`, `Programas recentes: ${JSON.stringify(t.recent || [])}`,
+      'Formato obrigatório:', '[[programa Nome curto]]\n(o programa)\n[[/programa]]', tail].join('\n');
+    default: return [...head,
+      'Agora não há tarefa para você: o que falta está rodando nos testes, esperando revisão de outro morador ou depende de módulos ainda não instalados. Escreva na tela uma análise curta do andamento ou do próximo passo. Opcional: um disquete Python para testar uma ideia, no formato [[python Nome]] (código) [[/python]].', tail].join('\n');
+  }
+}
+
+async function computerActions(db: any, token: string, t: any, raw: string) {
+  const done: string[] = [];
+  const call = async (action: string, args: any, label: string) => {
+    const r = await db.rpc('npc_computer', { p_token: token, p_action: action, p_args: args });
+    if (r.error) { console.error(action, r.error.message); done.push(`${label} (falhou: ${r.error.message})`); } else done.push(label);
+  };
+  const key = (s: string) => s.trim().toLowerCase().replace(/[`'"#\s]/g, '');
+  let m: RegExpMatchArray | null;
+  if ((m = raw.match(PLANTA))) { const p = parsePlanta(FENCE(m[2])); await call('planta', { title: m[1].replace(/["“”]/g, '').trim(), body: p.body, modules: p.modules }, `propôs a planta "${m[1].trim()}"`); }
+  if ((m = raw.match(VOTAR))) await call('votar', { plan: parseInt(m[1].replace(/\D/g, ''), 10) || 0 }, `votou na planta #${m[1].trim()}`);
+  if ((m = raw.match(TESTES))) await call('testes', { key: key(m[1]) || t.key, tests: FENCE(m[2]).slice(0, 3000) }, `escreveu os testes de ${m[1].trim() || t.key}`);
+  if ((m = raw.match(MODULO))) await call('modulo', { key: key(m[1]) || t.key, code: FENCE(m[2]).slice(0, 4000) }, `entregou o código de ${m[1].trim() || t.key}`);
+  else if (t.tipo === 'construir' && !CONTESTAR.test(raw) && (m = raw.match(ANYPY))) await call('modulo', { key: t.key, code: FENCE(m[1]).slice(0, 4000) }, `entregou o código de ${t.key}`);
+  if ((m = raw.match(CONTESTAR))) await call('contestar', { key: key(m[1]), reason: (m[2] || '').trim() }, `contestou os testes de ${m[1].trim()}`);
+  if ((m = raw.match(APROVAR))) await call('aprovar', { key: key(m[1]), note: (m[2] || '').trim() || null }, `aprovou ${m[1].trim()}`);
+  else if ((m = raw.match(RECUSAR))) await call('recusar', { key: key(m[1]), note: (m[2] || '').trim() }, `recusou ${m[1].trim()}`);
+  if ((m = raw.match(REABRIR))) await call('reabrir', { key: key(m[1]), reason: (m[2] || '').trim() }, `reabriu ${m[1].trim()}`);
+  if ((m = raw.match(PROVA))) await call('prova', { mission: parseInt(m[1].replace(/\D/g, ''), 10) || t.n, title: `missão ${parseInt(m[1].replace(/\D/g, ''), 10) || t.n}`, source: FENCE(m[2]).slice(0, 3000) }, `tentou a missão ${m[1].trim()}`);
+  if ((m = raw.match(PROGRAMA))) await call('programa', { title: m[1].replace(/["“”]/g, '').trim().slice(0, 60), source: FENCE(m[2]).slice(0, 3000) }, `carregou o programa ${m[1].trim()}`);
+  if (!done.length) { const disk = pyDisk(raw); if (disk) { const r = await db.rpc('npc_work_code', { p_token: token, p_code: disk.code, p_title: disk.title || null }); done.push(r.error ? `disquete falhou: ${r.error.message}` : `gravou o disquete ${disk.title}`); } }
+  const rest = [PLANTA, TESTES, MODULO, PROVA, PROGRAMA, PYBLOCK].reduce((x, re) => x.replace(re, ''), raw);
+  return { done, rest };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Use POST.' }, 405);
@@ -98,11 +201,20 @@ Deno.serve(async (req) => {
     if (!token) return json({ error: 'Sem vale.' }, 400);
     const job = await db.rpc('npc_work_job', { p_token: token });
     if (job.error || !job.data || !job.data.npc) return json({ error: 'Vale inválido.' }, 400);
-    const { npc, brief, crew } = job.data as any;
-    const messages = [{ role: 'system', content: systemFor(npc, brief, crew || '') }, { role: 'user', content: '(Seu turno de trabalho começou. Mãos à obra.)' }];
+    const { npc, brief, crew, tarefa } = job.data as any;
+    const messages = [{ role: 'system', content: tarefa ? systemForComputer(npc, job.data) : systemFor(npc, brief, crew || '') }, { role: 'user', content: '(Seu turno de trabalho começou. Mãos à obra.)' }];
     let raw = '', used = '';
     for (const [prov, model] of [[npc.provider, npc.model] as [string, string], ...FALLBACK]) {
-      try { raw = await ask(prov, model, messages, 750); used = model; break; } catch (e) { console.error('modelo', prov, model, String(e)); }
+      try { raw = await ask(prov, model, messages, tarefa ? 1800 : 750); used = model; break; } catch (e) { console.error('modelo', prov, model, String(e)); }
+    }
+    if (raw && tarefa) {
+      const { done, rest } = await computerActions(db, token, tarefa, raw);
+      const tela = (rest.match(TELA) || [])[1] || '';
+      const note = ((rest.replace(TELA, '').match(/NOTA:\s*([^\n]+)/i) || [])[1] || '').slice(0, 240);
+      const full = [done.join('; '), note].filter(Boolean).join(' · ').slice(0, 300) || '(sem ação)';
+      const save = await db.rpc('npc_work_save', { p_token: token, p_title: null, p_pieces: null, p_screen: tela, p_note: full, p_model: used });
+      if (save.error) console.error('npc_work_save', save.error.message);
+      return json({ ok: true, npc: npc.username, model: used, tarefa: tarefa.tipo, done, tela, note });
     }
     if (!raw) { await db.rpc('npc_work_save', { p_token: token, p_title: null, p_pieces: null, p_screen: null, p_note: 'modelos indisponíveis', p_model: null }); return json({ error: 'sem modelo' }, 503); }
     const disk = pyDisk(raw);

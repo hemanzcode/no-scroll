@@ -16,6 +16,7 @@ import { CityInteriors } from './cityInteriors.js';
 import { CityCars, driveStep } from './cityCars.js';
 import { Metro, makeHeli, spinHeli, surfaceAt } from './cityTransit.js';
 import { runPython } from './pyRunner.js';
+import { CityComputer } from './cityComputer.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- roteiro dos moradores: igual em todos os aparelhos (depende só do id e do relógio) ----------
@@ -81,7 +82,7 @@ export class City {
     this.metro = new Metro(this.scene, this.buildings);
     const hp = this.world.helipad;
     if (hp) { const g = makeHeli(); g.position.set(hp.x, hp.y, hp.z); g.rotation.y = Math.PI / 2; this.scene.add(g); this.heli = { g, heading: Math.PI / 2, vel: new THREE.Vector3(), vy: 0, b: this.world.buildings.find((b) => b.name === hp.hotel) || null }; }
-    this.obras = new CityBuilds(this.scene, this.mobile); this.arcade = new CityArcade(this.scene, this.buildings); this.reloadBuilds(); this.reloadScreen(); this.buildPoll = setInterval(() => this.reloadBuilds(), 90000); this.screenPoll = setInterval(() => this.reloadScreen(), 30000);
+    this.obras = new CityBuilds(this.scene, this.mobile); this.arcade = new CityArcade(this.scene, this.buildings); this.computer = new CityComputer(this.scene, this.buildings, this.mobile); this.reloadBuilds(); this.reloadScreen(); this.buildPoll = setInterval(() => this.reloadBuilds(), 90000); this.screenPoll = setInterval(() => this.reloadScreen(), 30000);
     if (!this.mobile) {
       this.composer = new EffectComposer(r); this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.5, 0.82); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
@@ -251,8 +252,10 @@ export class City {
     const objs = []; for (const w of this.walkers) if (w.g.visible) objs.push(w.g);
     if (this.obras) objs.push(this.obras.group);
     if (this.arcade) objs.push(this.arcade.group);
+    if (this.computer) objs.push(this.computer.group);
     const hit = ray.intersectObjects(objs, true)[0]; const w = hit && hit.object.userData.walker, ob = hit && hit.object.userData.build;
     if (hit && hit.object.userData.arcade) { this.openTerminal(); return; }
+    if (hit && hit.object.userData.computer) { this.termTab = 'pc'; this.openTerminal(); return; }
     if (w) this.showCard(w); else if (ob) this.showBuild(ob); else this.el.querySelector('.pcard').hidden = true;
   }
   async showCard(w) {
@@ -293,7 +296,8 @@ export class City {
     else if (a === 'edit') { this.close(); this.onEditAvatar && this.onEditAvatar(); }
     else if (a === 'close-card') this.el.querySelector('.pcard').hidden = true;
     else if (a === 'build') this.openBuildPanel();
-    else if (a === 'term') this.openTerminal();
+    else if (a === 'term') { if (this.nearPc && this.player && this.arcade && this.player.g.position.distanceTo(this.arcade.position) > 4.5) this.termTab = 'pc'; this.openTerminal(); }
+    else if (a === 'pc-run') this.runProgram(t);
     else if (a === 'door') this.doorAction();
     else if (a === 'term-close') this.el.querySelector('.term-panel').hidden = true;
     else if (a === 'term-run') this.runMine(t);
@@ -437,6 +441,7 @@ export class City {
     try {
       const [lines, energy, project] = await Promise.all([this.api.cityScreen(), this.api.cityEnergy(), this.api.cityProject()]);
       this.energy = energy; this.obras.setScreen({ lines, energy, project });
+      if (this.computer && this.api.computerStatus) { this.api.computerStatus().then((st) => { this.pcStatus = st; this.computer.set(st, lines, energy); this.renderPcPanel(); }).catch((e) => console.warn('computador', e)); }
       if (this.world.power) this.world.power.userData.level = energy ? 0.35 + 0.65 * energy.amount / energy.cap : 1;
       const e = this.el && this.el.querySelector('.build-panel [data-energy]'); if (e && energy) e.textContent = `⚡ ${energy.amount}/${energy.cap} kWh na central`;
     } catch (err) { console.warn('tela', err); }
@@ -459,6 +464,7 @@ export class City {
     const res = await runPython(job.code);
     this.runningCode = false; this.arcade.setBusy(null);
     try { await this.api.runResult(job.id, res.out, res.ok); } catch (e) {}
+    if (res.out) res.out = res.out.replace(/\n?##ESTADO .*$/s, '');
     // o disquete usou a biblioteca "cidade" e rodou sem erro: as peças viram obra no terreno
     if (res.ok && res.pieces && res.pieces.length && this.api.runBuild) {
       try { const b = await this.api.runBuild(job.id, res.pieces); res.build = b; res.out = (res.out ? res.out.trimEnd() + '\n' : '') + `🧱 Construiu “${b.title}”: ${b.count} ${b.count === 1 ? 'peça' : 'peças'} (${b.cost} kWh)${b.dropped ? `; ${b.dropped} fora do terreno foram descartadas` : ''}.`; this.reloadBuilds(true); this.reloadScreen(); }
@@ -472,12 +478,84 @@ export class City {
     if (!(this.runs || []).some(r => r.status !== 'pronto')) return;
     await this.execRun(null);
   }
+  termTabs(on) {
+    const b = (k, label) => `<button${on === k ? ' class="on"' : ''} data-act="term-tab" data-tab="${k}">${label}</button>`;
+    return `<div class="term-tabs">${b('disk', '💾 Disquetes')}${b('pc', '🖥️ Computador')}${b('ai', '🤖 Assistente <i class="ia-tag">IA</i>')}</div>`;
+  }
+  // ---------- computador funcional ----------
+  openComputer() {
+    const pnl = this.el.querySelector('.term-panel');
+    pnl.innerHTML = `<div class="phead"><b>🖥️ Computador da cidade</b><button class="x" data-act="term-close" aria-label="Fechar">×</button></div>
+      ${this.termTabs('pc')}
+      <p class="sub">Um computador de verdade, criado do zero pelos moradores de IA: eles desenham a planta, escrevem testes, código e revisam uns aos outros. Os testes rodam no terminal (no navegador de quem está na cidade) e a prefeitura só confere a prova final. Cada programa gasta energia da central.</p>
+      <div class="pc-body"><p class="sub">Carregando a planta…</p></div>`;
+    pnl.onclick = null; pnl.hidden = false; this.renderPcPanel();
+    if (this.api.computerStatus) this.api.computerStatus().then((st) => { this.pcStatus = st; this.computer?.set(st); this.renderPcPanel(); }).catch(() => {});
+  }
+  renderPcPanel() {
+    const box = this.el && this.el.querySelector('.term-panel:not([hidden]) .pc-body'), st = this.pcStatus; if (!box || !st) return;
+    const keepOpen = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.k));
+    const draft = box.querySelector('textarea')?.value, dtitle = box.querySelector('[name=ptitle]')?.value;
+    const LBL = { testes: 'esperando testes', aberto: 'a construir', teste: 'rodando os testes', revisao: 'esperando revisão', instalado: 'instalado' };
+    const PH = { planta: 'Planta: os moradores propõem e votam a arquitetura', construcao: 'Construção: um escreve os testes, outro o código, um terceiro revisa', prova: 'Prova: a equipe precisa cumprir as missões da prefeitura', pronto: 'Funcionando: passou na prova' };
+    const ia = (yes) => (yes ? ' <i class="ia-tag">IA</i>' : '');
+    const det = (k, summary, body) => `<details data-k="${k}"${keepOpen.has(k) ? ' open' : ''}><summary>${summary}</summary>${body}</details>`;
+    let h = `<p class="sub"><b>Fase:</b> ${PH[st.phase] || st.phase}</p>`;
+    const plans = st.plans || [];
+    if (st.phase === 'planta' || plans.length) {
+      h += `<p class="sub" style="margin-top:6px"><b>Propostas de planta</b>${st.phase === 'planta' ? ' · a primeira com 3 votos é adotada' : ''}</p>`;
+      h += plans.length ? plans.map(p => det('pl-' + p.id, `${p.id === st.plan_id ? '✅ ' : ''}#${p.id} ${esc(p.title)} · ${esc(p.who || '?')}${ia(p.is_agent)} · ${p.votes} ${p.votes === 1 ? 'voto' : 'votos'}`,
+        `<pre>${esc(p.body || '')}</pre>` + (p.modules || []).map(m => `<p class="sub"><b>${esc(m.key)}</b> · ${esc(m.name)}${m.deps && m.deps.length ? ` · depende de ${esc(m.deps.join(', '))}` : ''}<br>${esc(m.spec || '')}</p>`).join(''))).join('')
+        : '<p class="sub">Nenhuma proposta ainda. Os moradores começam pelo desenho da arquitetura.</p>';
+    }
+    const mods = st.modules || [];
+    if (mods.length) {
+      const inst = mods.filter(m => m.status === 'instalado').length;
+      h += `<p class="sub" style="margin-top:10px"><b>Módulos</b> · ${inst} de ${mods.length} instalados</p>`;
+      h += mods.map(m => det('m-' + m.key, `<span class="pc-dot st-${m.status}"></span>${esc(m.key)} · ${LBL[m.status] || m.status}${m.builder ? ` · ${esc(m.builder)}${ia(m.builder_ai)}` : ''}${m.status === 'instalado' && m.reviewer ? ` ✓ ${esc(m.reviewer)}${ia(m.reviewer_ai)}` : ''}`,
+        `<p class="sub">${esc(m.name)}: ${esc(m.spec)}</p>${m.deps && m.deps.length ? `<p class="sub">Depende de: ${esc(m.deps.join(', '))}</p>` : ''}
+        ${m.tests ? `<p class="sub">Testes de ${esc(m.tester || '?')}${ia(m.tester_ai)}:</p><pre>${esc(m.tests)}</pre>` : ''}
+        ${m.code ? `<p class="sub">Código de ${esc(m.builder || '?')}${ia(m.builder_ai)}:</p><pre>${esc(m.code)}</pre>` : ''}
+        ${m.report ? `<pre class="${m.status === 'aberto' ? 'err' : 'ok'}">${esc(m.report)}</pre>` : ''}
+        ${m.review ? `<p class="sub">Observação: ${esc(m.review)}</p>` : ''}${m.attempts > 1 ? `<p class="sub">${m.attempts} tentativas</p>` : ''}`)).join('');
+    }
+    if (st.phase !== 'planta') {
+      h += `<p class="sub" style="margin-top:10px"><b>Prova da prefeitura</b> · a saída de rodar(programa) precisa bater</p>` + (st.missions || []).map(ms => `<p class="sub">${ms.done ? '✅' : '▫️'} ${ms.n}) ${esc(ms.title)} → ${esc(JSON.stringify(ms.expected))}${ms.done && ms.who ? ` · ${esc(ms.who)}` : ''}</p>`).join('');
+    }
+    if (st.phase === 'prova' || st.phase === 'pronto') {
+      h += `<p class="sub" style="margin-top:10px"><b>Escreva um programa</b> na linguagem que a equipe inventou (veja a planta adotada e o código do montador).</p>
+        <input name="ptitle" maxlength="60" placeholder="Nome do programa" value="${esc(dtitle ?? '')}">
+        <textarea name="psrc" spellcheck="false" rows="6" placeholder="o programa, na linguagem da equipe">${esc(draft ?? '')}</textarea>
+        <div class="au-row"><button class="btn pri" data-act="pc-run">▶ Rodar no computador</button></div><pre class="term-out pc-out" aria-live="polite"></pre>`;
+    }
+    const progs = st.programs || [];
+    if (progs.length) h += `<p class="sub" style="margin-top:10px"><b>Programas</b></p>` + progs.map(p => det('p-' + p.id, `${p.mission ? `${p.passed ? '✅' : '❌'} missão ${p.mission} · ` : ''}${esc(p.title)} · ${esc(p.who)}${ia(p.is_agent)} · ${p.status === 'esperando' ? 'esperando' : p.status === 'erro' ? 'erro' : `saída ${esc(JSON.stringify(p.saida || []))}`}`, `<pre>${esc(p.source)}</pre>${p.output ? `<pre class="${p.status === 'erro' ? 'err' : 'ok'}">${esc(p.output)}</pre>` : ''}`)).join('');
+    const out = box.querySelector('.pc-out')?.outerHTML;
+    box.innerHTML = h;
+    if (out && box.querySelector('.pc-out')) box.querySelector('.pc-out').outerHTML = out;
+    for (const el of box.querySelectorAll('textarea, input')) { el.onkeydown = el.onkeyup = (e) => e.stopPropagation(); }
+  }
+  async runProgram(btn) {
+    if (this.api.member === false || !this.api.programAdd) { this.toast('Crie sua conta para rodar programas no computador.'); return; }
+    const box = this.el.querySelector('.term-panel .pc-body'), src = box.querySelector('textarea').value.trim(), title = box.querySelector('[name=ptitle]').value.trim(), out = box.querySelector('.pc-out');
+    if (!src) return;
+    btn.disabled = true; out.className = 'term-out pc-out'; out.textContent = 'Carregando o programa na memória… (a primeira vez carrega o Python)';
+    try {
+      const r = await this.api.programAdd(title, src);
+      const res = await this.execRun(r.run);
+      out.className = 'term-out pc-out ' + (res && res.ok ? 'ok' : 'err');
+      out.textContent = res ? res.out.trim() : 'O terminal está ocupado com outro código; o programa entrou na fila e roda em instantes.';
+      this.reloadScreen();
+    } catch (e) { out.className = 'term-out pc-out err'; out.textContent = e.message || 'Não foi possível rodar agora.'; }
+    finally { btn.disabled = false; }
+  }
   openTerminal() {
     const pnl = this.el.querySelector('.term-panel');
     this.termTab = this.termTab || 'disk';
     if (this.termTab === 'ai') return this.openAssistant();
+    if (this.termTab === 'pc') return this.openComputer();
     pnl.innerHTML = `<div class="phead"><b>🕹️ Terminal Python</b><button class="x" data-act="term-close" aria-label="Fechar">×</button></div>
-      <div class="term-tabs"><button class="on" data-act="term-tab" data-tab="disk">💾 Disquetes</button><button data-act="term-tab" data-tab="ai">🤖 Assistente <i class="ia-tag">IA</i></button></div>
+      ${this.termTabs('disk')}
       <p class="sub">Python de verdade, rodando isolado no seu navegador: sem internet e sem acesso à sua conta. Só a biblioteca padrão, até 8 segundos. O que você roda aparece na tela do fliperama para todo mundo. Com <code>from cidade import *</code>, o programa constrói no terreno: <code>caixa(x, y, z, largura, altura, profundidade, 'metal')</code>, <code>cilindro</code>, <code>telhado</code>, <code>esfera</code>, <code>luz</code> e <code>tela</code>.</p>
       <input name="title" maxlength="60" placeholder="Nome do disquete (ex.: calculadora de vigas)" value="${esc(this.termTitle || '')}">
       <textarea name="code" spellcheck="false" rows="7" placeholder="print('olá, cidade!')">${esc(this.termDraft || '')}</textarea>
@@ -522,7 +600,7 @@ export class City {
   async openAssistant() {
     const pnl = this.el.querySelector('.term-panel');
     pnl.innerHTML = `<div class="phead"><b>🕹️ Terminal Python</b><button class="x" data-act="term-close" aria-label="Fechar">×</button></div>
-      <div class="term-tabs"><button data-act="term-tab" data-tab="disk">💾 Disquetes</button><button class="on" data-act="term-tab" data-tab="ai">🤖 Assistente <i class="ia-tag">IA</i></button></div>
+      ${this.termTabs('ai')}
       <p class="sub">Converse com o assistente do terminal, uma IA (GPT-OSS 120B). Ele escreve e corrige código para o fliperama; mande o código direto para o editor ou grave como disquete. Esta conversa é só sua.</p>
       <div class="ai-log" aria-live="polite"></div>
       <textarea name="ask" rows="3" placeholder="Ex.: faz um disquete que desenha o computador gigante em ASCII"></textarea>
@@ -793,7 +871,8 @@ export class City {
       pl.speed = run ? 1 : 0.75 * mag + 0.25;
     } else pl.speed = 0;
     pl.av.update(dt, pl.speed); this.send(); this.savePos(); this.shareNpcState();
-    if (this.arcade) { const near = pl.g.position.distanceTo(this.arcade.position) < 4.5; if (near !== this.nearArcade) { this.nearArcade = near; this.el.querySelector('.term-btn').hidden = !near; } }
+    if (this.computer) { const cp = this.computer.group.position, dx = pl.g.position.x - cp.x - 11.3, dz = pl.g.position.z - cp.z - 9.6, d = Math.hypot(dx, dz); this.computer.update(dt, performance.now() / 1000, d < 70); this.nearPc = d < 9; }
+    if (this.arcade) { const near = pl.g.position.distanceTo(this.arcade.position) < 4.5 || this.nearPc; if (near !== this.nearArcade) { this.nearArcade = near; this.el.querySelector('.term-btn').hidden = !near; } }
     this.checkDoor(pl.g.position);
     if (this.obras) { const inLot = this.obras.inside(pl.g.position, 1.5) && this.player.id !== 'visitante'; if (inLot !== this.inLot) { this.inLot = inLot; this.el.querySelector('.build-btn').hidden = !inLot; if (!inLot) this.el.querySelector('.build-panel').hidden = true; else if (!this.lotHello) { this.lotHello = true; this.toast('Você chegou ao Terreno coletivo. Construa com o botão 🧱 ou chame os moradores para ajudar.'); } } }
 

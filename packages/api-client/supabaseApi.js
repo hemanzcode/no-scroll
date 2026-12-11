@@ -178,6 +178,8 @@ export async function connectSupabase(url, key, wait = 6000) {
     runClaim: async (id) => (me && !(account && account.visitor) ? ok(await sb.rpc('city_run_claim', { p_id: id ?? null })) : null),
     runResult: async (id, out, okk) => ok(await sb.rpc('city_run_result', { p_id: id, p_output: out, p_ok: okk })),
     cityScreen: async () => ok(await sb.rpc('city_screen_list')) || [],
+    computerStatus: async () => ok(await sb.rpc('computer_status')),
+    async programAdd(title, source) { if (account && account.visitor) throw accountError('Crie sua conta para rodar programas no computador.'); return ok(await sb.rpc('computer_program_add', { p_title: title || null, p_source: source })); },
     cityProject: async () => ok(await sb.rpc('city_project_active')),
     myCityPos: async () => (me ? ok(await sb.rpc('my_city_pos')) : null),
     saveCityPos: async (x, z, ry) => { if (me) ok(await sb.rpc('save_city_pos', { p_x: x, p_z: z, p_ry: ry })); },
