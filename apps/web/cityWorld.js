@@ -251,31 +251,7 @@ export function buildCity(scene, renderer, { mobile }) {
     dirt.repeat.set(size / 5, size / 5);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(size + 1, size + 1), new THREE.MeshStandardMaterial({ map: dirt, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2; ground.position.set(cx, 0.185, cz); ground.receiveShadow = true; scene.add(ground);
-    // cerca baixa de madeira, com entrada larga virada para a praça
-    const wood = new THREE.MeshStandardMaterial({ color: 0x8a6a45, roughness: 0.85 }), fenceG = [];
-    const post = (x, z) => { const g = new THREE.BoxGeometry(0.14, 1.1, 0.14); g.translate(x, 0.73, z); fenceG.push(g); };
-    const rail = (xa, za, xb, zb) => { const len = Math.hypot(xb - xa, zb - za); for (const hy of [0.55, 0.95]) { const g = new THREE.BoxGeometry(len, 0.08, 0.05); g.rotateY(-Math.atan2(zb - za, xb - xa)); g.translate((xa + xb) / 2, hy + 0.18, (za + zb) / 2); fenceG.push(g); } };
-    const e = 0.6, X0 = x0 - e, X1 = x0 + size + e, Z0 = z0 - e, Z1 = z0 + size + e, gate = 3.5;
-    for (const [xa, za, xb, zb] of [[X0, Z0, X1, Z0], [X1, Z0, X1, Z1], [X1, Z1, X0, Z1], [X0, Z1, X0, cz + gate], [X0, cz - gate, X0, Z0]]) {
-      rail(xa, za, xb, zb); const n = Math.max(1, Math.round(Math.hypot(xb - xa, zb - za) / 2.4)); for (let i = 0; i <= n; i++) post(xa + (xb - xa) * i / n, za + (zb - za) * i / n);
-      const t = 0.12; colliders.push({ x0: Math.min(xa, xb) - t, x1: Math.max(xa, xb) + t, z0: Math.min(za, zb) - t, z1: Math.max(za, zb) + t });
-    }
-    const fence = new THREE.Mesh(mergeGeometries(fenceG), wood); fence.castShadow = true; scene.add(fence);
-    // placa na entrada
-    const signTex = canvasTex(512, 200, (c, w, h) => { c.fillStyle = '#1a140e'; c.fillRect(0, 0, w, h); c.strokeStyle = '#ffc477'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16); c.fillStyle = '#ffc477'; c.font = 'bold 54px sans-serif'; c.textAlign = 'center'; c.fillText('TERRENO COLETIVO', w / 2, 92); c.fillStyle = '#e8dcc8'; c.font = '30px sans-serif'; c.fillText('pessoas e IAs constroem juntas', w / 2, 150); }, false);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1), new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.35, side: THREE.DoubleSide }));
-    sign.position.set(X0 - 0.3, 2.1, cz - gate - 0.9); sign.rotation.y = Math.PI / 2; scene.add(sign);
-    for (const dz of [-1.2, 1.2]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 0.1), wood); p.position.set(X0 - 0.3, 1.25, cz - gate - 0.9 + dz); scene.add(p); }
-    // pilhas de material no fundo do terreno
-    const stone = new THREE.MeshStandardMaterial({ color: 0x8b8f96, roughness: 0.95, flatShading: true });
-    const brick = new THREE.MeshStandardMaterial({ color: 0x9c4a35, roughness: 0.9 }), tile = new THREE.MeshStandardMaterial({ color: 0xb5603c, roughness: 0.8 });
-    const pile = new THREE.Group(), px = x0 + size - 2.2;
-    for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.25 + Math.random() * 0.2, 0), stone); m.position.set(px + (Math.random() - 0.5) * 1.6, 0.35 + Math.random() * 0.35, z0 + 2 + (Math.random() - 0.5) * 1.4); m.rotation.set(Math.random() * 3, Math.random() * 3, 0); pile.add(m); }
-    for (let k = 0; k < 4; k++) for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.22), wood); m.position.set(px, 0.25 + k * 0.13, z0 + 5.2 + (i - 2) * 0.25); m.rotation.y = Math.PI / 2 * 0 ; pile.add(m); }
-    for (let k = 0; k < 4; k++) for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.11), brick); m.position.set(px - 0.4 + i * 0.25, 0.23 + k * 0.08, z0 + 8); pile.add(m); m.scale.setScalar(1.6); }
-    for (let k = 0; k < 5; k++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 8, 1, false, 0, Math.PI), tile); m.rotation.z = Math.PI / 2; m.position.set(px, 0.3 + k * 0.06, z0 + 10.5); pile.add(m); }
-    pile.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(pile);
-    colliders.push({ x0: px - 1.3, x1: px + 1.3, z0: z0 + 1, z1: z0 + 10.9 });
+    // terreno limpo: só o chão de terra e o fliperama (o terminal Python); cerca, placa e pilhas de material saíram
   }
 
   // ---------- central de energia ----------
